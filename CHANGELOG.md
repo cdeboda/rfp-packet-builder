@@ -2,7 +2,7 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.1.3 (2026-12-26)
 - Deleting a template also removes its folder (OneDrive's read-only mark stopped this), empty ones left from before are cleared at the next start, and you're told if a file couldn't be deleted.
 - Save as template with **Replace it?** no longer stops with an error after removing the old template.
 
