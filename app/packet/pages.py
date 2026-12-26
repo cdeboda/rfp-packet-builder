@@ -15,6 +15,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import (
     Flowable,
+    Image as PageImage,
     KeepTogether,
     Paragraph,
     SimpleDocTemplate,
@@ -394,6 +395,55 @@ class _Spot(Flowable):
         self.sink.append((self.canv.getPageNumber(), x0, y0, self.page))
 
 
+LOGO_MAX = (3 * inch, 1 * inch)  # the logo is fitted inside this, never stretched
+COVER_W = 6.2 * inch  # width of the cover's tables; the logo lines up with their edges
+
+
+def prepare_logo(src, dst: Path) -> Path:
+    """Save an uploaded picture as the cover logo: PNG, see-through parts kept, print size."""
+    with Image.open(src) as im:
+        im = ImageOps.exif_transpose(im)
+        clear = im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info
+        im = im.convert("RGBA" if clear else "RGB")
+        im.thumbnail((1800, 600), Image.LANCZOS)  # 600 dots per inch at the largest size
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_suffix(".tmp")
+        im.save(tmp, "PNG", optimize=True)
+        tmp.replace(dst)
+    return dst
+
+
+def logo_on_paper(path: Path) -> Image.Image:
+    """The logo on white, as it prints (for Settings, which may be in dark mode)."""
+    with Image.open(path) as im:
+        im = im.convert("RGBA")
+        im.thumbnail((576, 192), Image.LANCZOS)
+        paper = Image.new("RGBA", (im.width + 32, im.height + 32), "white")
+        paper.alpha_composite(im, (16, 16))
+    return paper.convert("RGB")
+
+
+def _cover_logo() -> list:
+    """The logo's own row at the top of the cover; nothing when there's none to show."""
+    path = SETTINGS.get("logo")
+    if not path:
+        return []
+    try:
+        raw = Path(path).read_bytes()
+        w, h = ImageReader(io.BytesIO(raw)).getSize()
+        k = min(LOGO_MAX[0] / w, LOGO_MAX[1] / h)
+        pic = PageImage(io.BytesIO(raw), width=w * k, height=h * k, mask="auto")
+    except Exception:  # noqa: BLE001 - a damaged or missing logo never stops the packet
+        return []
+    pos = {"left": "LEFT", "right": "RIGHT"}.get(SETTINGS.get("logo_pos"), "CENTER")
+    pic.hAlign = pos
+    row = Table([[pic]], colWidths=[COVER_W])
+    row.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), pos)]
+                            + [(f"{side}PADDING", (0, 0), (-1, -1), 0)
+                               for side in ("LEFT", "RIGHT", "TOP", "BOTTOM")]))
+    return [row, Spacer(1, 0.2 * inch)]
+
+
 def cover_pdf(data: dict, contents: list[tuple[str, int, int]], total: int,
               links: list | None = None) -> bytes:
     """contents: (section title, first page, level) rows for the table."""
@@ -403,8 +453,10 @@ def cover_pdf(data: dict, contents: list[tuple[str, int, int]], total: int,
                          alignment=TA_CENTER, textColor=ACCENT)
     mid = ParagraphStyle("mid", fontName=FONT, fontSize=14, leading=19, alignment=TA_CENTER)
     small = ParagraphStyle("small", fontName=FONT, fontSize=11, leading=15, alignment=TA_CENTER)
+    logo = _cover_logo()
     story = [
-        Spacer(1, 0.4 * inch),
+        Spacer(1, (0.2 if logo else 0.4) * inch),
+        *logo,
         Paragraph(x(p.get("cover_line") or SETTINGS.get("cover_line")
                     or "Request for Proposal: AV Contractor"), mid),
         Spacer(1, 8),
@@ -419,7 +471,7 @@ def cover_pdf(data: dict, contents: list[tuple[str, int, int]], total: int,
     ]
 
     # key dates (with the site walk), then the optional contact block, each in its own small table
-    TW = 6.2 * inch  # tables are centred; headings line up with their left edge
+    TW = COVER_W  # tables are centred; headings line up with their left edge
     head_style = ParagraphStyle("ch", fontName=BOLD, fontSize=13, leading=16, textColor=ACCENT,
                                 spaceAfter=6, leftIndent=(PAGE_W - 2 * MARGIN - 12 - TW) / 2)
     cell = ParagraphStyle("cell", fontName=FONT, fontSize=10.5, leading=13)

@@ -54,3 +54,47 @@ def test_open_pdf_blocks_build(data_root, monkeypatch):
     assert [b for b in at.button if "Build packet" in b.label][0].disabled
     monkeypatch.setattr(assemble, "in_use", real)
     assert real(folder / "nope.pdf") is False
+
+
+def _logo(path, size=(1200, 300)):
+    from PIL import Image
+    Image.new("RGBA", size, (200, 30, 30, 128)).save(path)
+    return path
+
+
+def _cover_images(data):
+    """Position (left, bottom, right, top) in points of each picture on the cover."""
+    import pypdfium2 as pdfium
+    from packet import pages
+    pdf = pages.cover_pdf(data, [("Project Timeline", 2, 0)], 2)
+    page = pdfium.PdfDocument(pdf)[0]
+    return [o.get_bounds() for o in page.get_objects() if o.type == 3], page.get_size()
+
+
+def test_cover_logo_position_and_size(data_root, tmp_path, monkeypatch):
+    from packet import pages
+    data = model.load(data_root / PROJECT)
+    assert _cover_images(data)[0] == []  # no logo: the cover has no picture
+    logo = pages.prepare_logo(_logo(tmp_path / "in.png"), tmp_path / "Cover Logo.png")
+    monkeypatch.setitem(model.SETTINGS, "logo", str(logo))
+    left = {}
+    for pos in ("left", "center", "right"):
+        monkeypatch.setitem(model.SETTINGS, "logo_pos", pos)
+        (box,), (w, h) = _cover_images(data)
+        assert abs((box[2] - box[0]) - 216) < 1 and abs((box[3] - box[1]) - 54) < 1  # 3 x 0.75 in
+        assert box[3] > h - 1.5 * 72  # at the top of the page
+        left[pos] = box[0]
+        if pos == "center":
+            assert abs((box[0] + box[2]) / 2 - w / 2) < 1
+    assert left["left"] < left["center"] < left["right"]
+
+
+def test_tall_and_damaged_logo(data_root, tmp_path, monkeypatch):
+    from packet import pages
+    data = model.load(data_root / PROJECT)
+    logo = pages.prepare_logo(_logo(tmp_path / "in.png", (300, 600)), tmp_path / "Cover Logo.png")
+    monkeypatch.setitem(model.SETTINGS, "logo", str(logo))
+    (box,), _ = _cover_images(data)
+    assert abs((box[3] - box[1]) - 72) < 1 and abs((box[2] - box[0]) - 36) < 1  # 1 in tall
+    logo.write_bytes(b"not a picture")
+    assert _cover_images(data)[0] == []  # the packet still builds

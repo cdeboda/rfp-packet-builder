@@ -279,3 +279,37 @@ def test_settings_reset_buttons_grey_until_changed(data_root):
     button("Back to navy").click().run()
     assert button("Back to navy").disabled
     assert not at.exception
+
+
+def test_logo_settings(data_root):
+    from PIL import Image
+    from packet import model
+
+    def packet_tab():
+        at = start_app(data_root)
+        sidebar_page(at, "Settings")
+        at.radio(key="settings_section").set_value("Packet").run()
+        assert not at.exception, at.exception
+        return at
+
+    def toggle():
+        return [t for t in at.toggle if t.label == "Show logo on the cover"][0]
+
+    def position():
+        return [s for s in at.selectbox if s.label == "Position"][0]
+
+    at = packet_tab()
+    assert toggle().disabled and position().disabled and at.button(key="logo_remove").disabled
+    logo = data_root / model.LOGO_FILE
+    Image.new("RGB", (600, 200), (10, 80, 160)).save(logo)
+    at = packet_tab()
+    assert not toggle().disabled and not at.button(key="logo_remove").disabled
+    assert model.SETTINGS["logo"] == str(logo) and model.SETTINGS["logo_pos"] == "center"
+    position().select("right").run()
+    assert library.load(data_root)["general"]["logo_pos"] == "right"
+    assert model.SETTINGS["logo_pos"] == "right"
+    toggle().set_value(False).run()
+    assert library.load(data_root)["general"]["logo_on"] is False
+    assert model.SETTINGS["logo"] == "" and logo.exists()  # hidden, not deleted
+    at.button(key="logo_remove").click().run()
+    assert not logo.exists() and not at.exception

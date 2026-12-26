@@ -1196,6 +1196,62 @@ LIB_CARD_CSS = """<style>
 </style>"""
 
 
+def render_logo(g: dict, root: Path, LK) -> None:
+    """Settings > Packet > Logo: one logo for the cover of every project."""
+    st.markdown("##### Logo")
+    st.caption("Printed at the top of the cover page of every project, up to 3 inches wide and 1 inch "
+               "tall. A PNG with a clear background looks best.")
+    logo = root / model.LOGO_FILE
+    has = logo.is_file()
+    if has:
+        try:
+            st.image(pages.logo_on_paper(logo), width=260)
+        except Exception:  # noqa: BLE001
+            st.warning("The logo file can't be read. Upload it again.")
+    n = st.session_state.get("logo_up", 0)
+    up = st.file_uploader("Replace the logo" if has else "Upload a logo", type=["png", "jpg", "jpeg"],
+                          key=f"logo_up.{n}")
+    if up:
+        try:
+            pages.prepare_logo(up, logo)
+        except Exception:  # noqa: BLE001
+            st.warning("That picture couldn't be used. Try another PNG or JPG.")
+        else:
+            g["logo_on"] = True
+            st.session_state.logo_up = n + 1
+            st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1  # the switch reloads
+            st.session_state.toast = "Logo saved."
+            save_library_if_changed()
+            st.rerun()
+
+    def remove():
+        try:
+            logo.unlink(missing_ok=True)
+            st.session_state.toast = "Logo removed."
+        except OSError:
+            st.session_state.toast = "The logo couldn't be removed; it may be open in another program."
+        st.session_state.settings_rerun_app = True  # redraw the cover preview behind the popup
+
+    on_key, pos_key = LK("g.logo_on"), LK("g.logo_pos")
+    if on_key not in st.session_state:
+        st.session_state[on_key] = bool(g.get("logo_on", True))
+    if pos_key not in st.session_state:
+        st.session_state[pos_key] = g.get("logo_pos") if g.get("logo_pos") in LOGO_POS else "center"
+
+    def changed():
+        g["logo_on"], g["logo_pos"] = st.session_state[on_key], st.session_state[pos_key]
+        st.session_state.settings_rerun_app = True
+
+    st.toggle("Show logo on the cover", key=on_key, disabled=not has, on_change=changed)
+    c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+    c1.selectbox("Position", list(LOGO_POS), key=pos_key, format_func=LOGO_POS.get,
+                 disabled=not has or not st.session_state[on_key], on_change=changed)
+    c2.button("Remove logo", key="logo_remove", disabled=not has, on_click=remove, width="stretch")
+
+
+LOGO_POS = {"center": "Top center", "left": "Top left", "right": "Top right"}
+
+
 def render_library(lib: dict, root: Path, mode: str = "settings", section: str = "") -> None:
     """📝 Defaults / 📋 Pick Lists pages, or one section of the ⚙️ Settings popup (mode
     "settings", section General/Packet/Templates/Saved files/Backups); all edit library.yaml."""
@@ -1591,6 +1647,8 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                     {"project": {"year": "2027", "title": "Hyflex Classroom Upgrade", "fy": "FY28",
                                  "room_list": ["R101"]}, "rooms": []}, g["name_pattern"]))
             with st.container(border=True):
+                render_logo(g, root, LK)
+            with st.container(border=True):
                 st.markdown("##### Room photos")
                 k = LK("g.nudge_step")
                 if k not in st.session_state:
@@ -1976,7 +2034,10 @@ with st.sidebar:
         backup_every=int(_g.get("backup_every", 10) or 0),
         backup_keep=int(_g.get("backup_keep", 30) or 0),
         cover_line=_g.get("cover_line") or "Request for Proposal: AV Contractor",
-        photos_per_page=str(_g.get("photos_per_page") or "4"))
+        photos_per_page=str(_g.get("photos_per_page") or "4"),
+        logo=str(root / model.LOGO_FILE)
+        if _g.get("logo_on", True) and (root / model.LOGO_FILE).is_file() else "",
+        logo_pos=_g.get("logo_pos") or "center")
     pages.set_accent(model.SETTINGS["accent"])
 
     if st.session_state.pop("close_menus", False):  # after creating, moving or saving a template
@@ -3030,7 +3091,8 @@ if tabs[5].open:  # only the open tab is drawn (faster)
 
 @st.cache_data(max_entries=40, show_spinner=False)
 def render_section(kind: str, data_yaml: str, folder_str: str, room_id: str,
-                   needles: tuple, _mtimes: tuple):
+                   needles: tuple, look: tuple, _mtimes: tuple):
+    del look  # only part of the cache key: accent, logo etc. are read from model.SETTINGS
     d = yaml.safe_load(data_yaml)
     if kind == "cover":
         parts = assemble._parts(Path(folder_str), d)  # section list only, nothing rendered
@@ -3067,7 +3129,10 @@ data_yaml = yaml.safe_dump(data, sort_keys=False)
 def show_pages(pane, group: str, kind: str, room_id: str = ""):
     needles = tuple(HL.get(group, []))
     try:
-        images, marked = render_section(kind, data_yaml, str(folder), room_id, needles, ())
+        s_ = model.SETTINGS
+        look = (s_["accent"], s_["cover_line"], s_["logo"], s_["logo_pos"],
+                Path(s_["logo"]).stat().st_mtime_ns if s_["logo"] else 0)
+        images, marked = render_section(kind, data_yaml, str(folder), room_id, needles, look, ())
     except Exception as e:  # noqa: BLE001
         pane.error(f"Preview failed: {e}")
         return

@@ -68,7 +68,7 @@ Defaults and Pick Lists are buttons at the bottom of the sidebar and open as pag
 **⚙️ Settings**: how the builder works, in a popup with a menu on the left (General and Packet; Templates and Saved files; Appearance and Backups; About). Changes save automatically; click **Done** (or outside the popup) to close it.
 
 - **General**: the data folder the builder opens at startup on this PC, the folder in use now, and a Show tips switch for the blue how-to boxes (hover ⓘ tips always stay).
-- **Packet**: packet look (accent color with a sample of how headings will look, output file name pattern with {year}, {title}, {rooms}, {fy}, {building}) and room photos (photos per page for new rooms, Position arrow step).
+- **Packet**: packet look (accent color with a sample of how headings will look, output file name pattern with {year}, {title}, {rooms}, {fy}, {building}), logo (a PNG or JPG printed at the top of every cover page, with its position and a switch to hide it; saved as `Cover Logo.png` in your data folder) and room photos (photos per page for new rooms, Position arrow step).
 - **Appearance**: the builder's own look on this PC: theme (system default, light or dark), theme color for buttons, the open tab and other highlights, and text size. The packet isn't changed; its accent color is under Packet.
 - **Templates**: edit a template directly, choose the default template, and delete templates.
 - **Saved files**: your saved files (BOM, line drawings, architectural drawings, product docs) kept in a **Saved Files** folder inside your data folder. Upload or delete them here; add them to a project from its Files tab.

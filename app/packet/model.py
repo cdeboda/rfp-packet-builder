@@ -436,7 +436,8 @@ def save(folder: Path, data: dict) -> None:
 # App-wide settings from Settings > Packet and Backups, set by the app before each run.
 SETTINGS = {"accent": "#1F3864", "name_pattern": "{year} - {title} - {rooms}",
             "backup_every": 10, "backup_keep": 30,
-            "cover_line": "Request for Proposal: AV Contractor"}
+            "cover_line": "Request for Proposal: AV Contractor",
+            "logo": "", "logo_pos": "center"}  # logo: the picture's path, blank for none
 NAME_PATTERN_DEFAULT = SETTINGS["name_pattern"]
 
 
@@ -492,6 +493,7 @@ def copy_project(src: Path, dst: Path, keep_files: bool = False) -> dict:
 
 
 USER_TEMPLATES = "Templates"  # folder inside the data folder
+LOGO_FILE = "Cover Logo.png"  # the logo on every cover, inside the data folder
 SAVED_FILES = "Saved Files"   # files you reuse, inside the data folder
 
 

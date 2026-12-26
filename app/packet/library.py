@@ -135,6 +135,8 @@ def default_library(templates_dir: Path | None = None) -> dict:
             "site_walk": False,
             "accent": "#1F3864",
             "name_pattern": "{year} - {title} - {rooms}",
+            "logo_on": True,  # show the logo on the cover, once one is uploaded
+            "logo_pos": "center",  # or "left" / "right"
             "backup_every": 10,
             "backup_keep": 30,
             "photos_per_page": "4",  # what a new room starts with
@@ -192,7 +194,7 @@ def load(root: Path, templates_dir: Path | None = None) -> dict:
 # library.yaml is laid out like the Settings tabs. In memory the app keeps the older flat
 # layout (general holds everything); the conversion happens only when the file is read or
 # written, and older files are converted the first time they are read.
-_FILE_GENERAL = ["accent", "name_pattern", "photos_per_page", "nudge_step", "show_tips",
+_FILE_GENERAL = ["accent", "name_pattern", "logo_on", "logo_pos", "photos_per_page", "nudge_step", "show_tips",
                  "backup_every", "backup_keep"]
 _FILE_PROJECT = ["org", "cover_line", "site_walk"]
 _FILE_CONTACT = {"show_on_cover": "submission_on", "name": "contact_name",
