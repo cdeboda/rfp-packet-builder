@@ -22,7 +22,7 @@ if exist "python\python.exe" (
   )
   echo Installing libraries...
   "python\python.exe" -m ensurepip --upgrade
-  "python\python.exe" -m pip install --no-warn-script-location -r build\requirements.txt
+  "python\python.exe" -m pip install --no-warn-script-location -r build\requirements.txt -c build\constraints.txt
   if errorlevel 1 (
     echo Library install failed.
     pause

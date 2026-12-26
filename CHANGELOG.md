@@ -2,6 +2,9 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- Setup.bat installs the same exact library versions as the full zip.
+
 ## v2.0.0 (2026-12-26)
 - **New:** The version number shows at the top of the sidebar.
 - Renamed to **RFP Builder**; the launcher is now "RFP Builder.bat".
