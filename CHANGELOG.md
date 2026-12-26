@@ -3,6 +3,7 @@
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
 ## Unreleased
+- Settings > Templates is one list: pick the default, edit or delete a template right on its row.
 - The Cover Page box on the Project tab has a link to the logo settings.
 
 ## v2.2.0 (2026-12-26)

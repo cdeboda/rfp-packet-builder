@@ -228,9 +228,7 @@ def test_delete_template_removes_read_only_folder(data_root):
     at = start_app(data_root)
     sidebar_page(at, "Settings")
     at.radio(key="settings_section").set_value("Templates").run()
-    at.selectbox(key="tpl_victim").select("Conference Room").run()
-    [b for b in at.button if b.label == "Delete template"][0].click().run()
-    [b for b in at.button if b.label == "Yes, delete"][0].click().run()
+    at.button(key="tpl_del.Conference Room").click().run()
     assert not at.exception
     assert not folder.exists()
     assert (data_root / "Templates" / "Hyflex Classroom" / "project.yaml").exists()
@@ -313,3 +311,27 @@ def test_logo_settings(data_root):
     at.run()  # hidden, not deleted
     at.button(key="logo_remove").click().run()
     assert not logo.exists() and not at.exception
+
+
+def test_template_rows_pick_default_and_edit(data_root):
+    def templates_tab():
+        at = start_app(data_root)
+        sidebar_page(at, "Settings")
+        at.radio(key="settings_section").set_value("Templates").run()
+        assert not at.exception, at.exception
+        return at
+
+    at = templates_tab()
+    keys = [b.key for b in at.button if b.key]
+    assert "tpl_edit." not in keys and "tpl_del." not in keys  # Blank can only be picked
+    at.button(key="tpl_pick.Conference Room").click().run()
+    assert library.load(data_root)["default_template"] == "Conference Room"
+    at.button(key="tpl_pick.").click().run()
+    assert library.load(data_root)["default_template"] == ""
+    at.button(key="tpl_pick.Conference Room").click().run()
+    at.button(key="tpl_del.Conference Room").click().run()  # deleting the default clears it
+    assert library.load(data_root)["default_template"] == ""
+    at = templates_tab()
+    at.button(key="tpl_edit.Hyflex Classroom").click().run()
+    assert not at.exception, at.exception
+    assert at.session_state["folder"].endswith("Hyflex Classroom")

@@ -897,72 +897,63 @@ def qty_table(rows: list, name: str, lib: dict, section: str, installed: bool,
 
 
 def render_templates(lib: dict, root: Path) -> None:
-    """Settings > Templates: pick the default, delete ones you don't want."""
+    """Settings > Templates: one row per template, to make it the default, edit it or delete it."""
     tpls = list_templates(root)
-    st.caption(f"Templates are saved in `{templates_dir(root)}`. Save a new one from an open "
-               "project with **Project actions > 💾 Save as template** in the sidebar. The default is chosen "
-               "automatically under New project > Start from.")
+    st.caption("The one you pick is chosen automatically for new projects. To save a new template, open "
+               "a project and use **Project actions > 💾 Save as template** in the sidebar.",
+               help=f"Templates are saved in `{templates_dir(root)}`.")
     if st.session_state.get("tpl_left"):
         st.warning(st.session_state.pop("tpl_left"))
     if not tpls:
         st.info("No templates yet. New projects start from Blank.")
         return
     names = [p.name for p in tpls]
+    if (lib.get("default_template") or "") not in names:
+        lib["default_template"] = ""
+
+    def pick(name):
+        lib["default_template"] = name
+
+    def start_edit(name):
+        open_project(templates_dir(root) / name)
+        st.session_state.page = "project"
+        st.session_state.main_tabs = TAB_LABELS[0]
+        close_settings()
+        st.session_state.settings_rerun_app = True  # the popup alone reruns otherwise
+
+    def do_delete(name):
+        folder = templates_dir(root) / name
+        if remove_folder(folder):
+            st.session_state.toast = f"Deleted template '{name}'."
+        else:
+            st.session_state.tpl_left = (
+                f"Some files of the template '{name}' couldn't be deleted; one may be open "
+                f"in another program. Close it, then delete the folder `{folder}`.")
+        if lib.get("default_template") == name and not (folder / model.PROJECT_FILE).exists():
+            lib["default_template"] = ""
+
     with st.container(border=True):
-        st.markdown("##### Default Template")
-        cur = lib.get("default_template") or ""
-        opts = ["(none: start from Blank)"] + names
-        k = f"tpl_default_{st.session_state.get('lib_gen', 0)}"
-        if k not in st.session_state:
-            st.session_state[k] = cur if cur in names else opts[0]
-        choice = st.radio("Default template", opts, key=k, label_visibility="collapsed")
-        lib["default_template"] = "" if choice == opts[0] else choice
-    with st.container(border=True):
-        st.markdown("##### Edit a Template")
-        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
-        to_edit = c1.selectbox("Template", names, key="tpl_edit_pick", index=None,
-                               placeholder="Choose a template to edit")
-
-        def start_edit(name=to_edit):
-            open_project(templates_dir(root) / name)
-            st.session_state.page = "project"
-            st.session_state.main_tabs = TAB_LABELS[0]
-            close_settings()
-            st.session_state.settings_rerun_app = True  # the popup alone reruns otherwise
-
-        c2.button("✏️ Edit template", disabled=not to_edit, on_click=start_edit,
-                  help="Opens the template in the normal tabs. Changes save straight into the "
-                       "template. Projects already made from it are not affected.")
-    with st.container(border=True):
-        st.markdown("##### Delete a Template")
-        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
-        victim = c1.selectbox("Template", names, key="tpl_victim", index=None,
-                              placeholder="Choose a template to delete")
-        if victim:
-            if st.session_state.get("tpl_confirm") != victim:
-                c2.button("Delete template", on_click=lambda: st.session_state.__setitem__(
-                    "tpl_confirm", victim))
-            else:
-                st.warning(f"Delete the template '{victim}' completely? Projects already made from "
-                           "it are not affected. This can't be undone.")
-                a, b, _ = st.columns([2, 1, 3])
-
-                def do_delete(name=victim):
-                    folder = templates_dir(root) / name
-                    if remove_folder(folder):
-                        st.session_state.toast = f"Deleted template '{name}'."
-                    else:
-                        st.session_state.tpl_left = (
-                            f"Some files of the template '{name}' couldn't be deleted; one may be open "
-                            f"in another program. Close it, then delete the folder `{folder}`.")
-                    if lib.get("default_template") == name and not (folder / model.PROJECT_FILE).exists():
-                        lib["default_template"] = ""
-                    st.session_state.tpl_confirm = None
-                    st.session_state.tpl_victim = None
-                    st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
-
-                a.button("Yes, delete", type="primary", on_click=do_delete)
-                b.button("Cancel", on_click=lambda: st.session_state.__setitem__("tpl_confirm", None))
+        st.markdown(f"##### Your templates :gray[({len(names)})]")
+        for name in ["", *names]:  # "" is Blank: no default template
+            on = lib["default_template"] == name
+            c1, c2, c3 = st.columns([8, 1, 1], vertical_alignment="center")
+            with c1.container(horizontal=True, gap="small", vertical_alignment="center"):
+                st.button(md_escape(name) or "Blank", key=f"tpl_pick.{name}", type="tertiary",
+                          icon=f":material/radio_button_{'checked' if on else 'unchecked'}:",
+                          help="The default for new projects" if on else "Make this the default",
+                          on_click=pick, args=(name,))
+                if on:
+                    st.badge("Default", color="blue", width="content")
+            if not name:
+                continue
+            c2.button("✏️", key=f"tpl_edit.{name}", on_click=start_edit, args=(name,),
+                      help="Edit this template in the normal tabs. Changes save straight into it. "
+                           "Projects already made from it are not affected.")
+            with c3.popover("🗑️", help="Delete this template"):
+                st.write(f"Delete the template **{md_escape(name)}**? Projects already made from it are "
+                         "not affected. This can't be undone.")
+                st.button("Yes, delete", key=f"tpl_del.{name}", type="primary",
+                          on_click=do_delete, args=(name,))
 
 
 STICKY_JS = """
