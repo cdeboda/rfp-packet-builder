@@ -30,7 +30,7 @@ def test_app_runs_without_pruned_libraries(data_root, tmp_path):
             assert not at.exception, at.exception
         print("OK")
     """)
-    env = dict(os.environ, PYTHONPATH=str(block), HOME=str(tmp_path / "home"))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(block), os.environ.get("PYTHONPATH", "")]), HOME=str(tmp_path / "home"))
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
                        timeout=600)
     assert "OK" in r.stdout, r.stderr[-2000:]

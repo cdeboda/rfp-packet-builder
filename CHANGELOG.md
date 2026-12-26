@@ -2,7 +2,7 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.1.2 (2026-12-26)
 - Links to the place a note mentions: Defaults > Timeline (timeline note), Settings > Packet (output file name) and Pick Lists > Buildings (Buildings).
 - Settings > General is split in two: **General** (data folder, tips) and **Packet** (packet look, room photos).
 - A faint line in the sidebar separates Defaults and Pick Lists from the open project's items.

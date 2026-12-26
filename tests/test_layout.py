@@ -26,6 +26,7 @@ def run(home: Path):
 
 def test_old_projects_folder_moves_to_data(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # the home folder on Windows
     (tmp_path / "home").mkdir()
     (tmp_path / "home" / ".rfp_packet_builder.json").write_text(json.dumps({"root": "Projects"}))
     home = builder(tmp_path)
@@ -43,6 +44,7 @@ def test_old_projects_folder_moves_to_data(tmp_path, monkeypatch):
 
 def test_new_install_gets_data_folder_and_templates(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # the home folder on Windows
     (tmp_path / "home").mkdir()
     home = builder(tmp_path)
     run(home)
@@ -53,6 +55,7 @@ def test_new_install_gets_data_folder_and_templates(tmp_path, monkeypatch):
 
 def test_version_shows_in_sidebar(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # the home folder on Windows
     (tmp_path / "home").mkdir()
     at = run(builder(tmp_path))
     version = (APP / "VERSION.txt").read_text().split()[0]
