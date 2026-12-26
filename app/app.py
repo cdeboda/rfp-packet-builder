@@ -2055,7 +2055,7 @@ with st.sidebar:
         st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1  # same, for Settings
         st.session_state.scroll_top = True
 
-    d1, d2 = st.columns(2, gap="small")
+    d1, d2 = st.container(key="sb_pages").columns(2, gap="small")
     d1.button("📝 Defaults", width="stretch", on_click=open_page, args=("defaults",),
               type="primary" if st.session_state.get("page") == "defaults" else "secondary",
               help="The wording new projects start with")
@@ -2066,6 +2066,9 @@ with st.sidebar:
     # Footer at the bottom of the sidebar (or right after the rest when the sidebar scrolls)
     st.markdown("""<style>
 [data-testid="stSidebarContent"] { display: flex; flex-direction: column; }
+/* the two page buttons share a row at every text size (fixed size text) */
+.st-key-sb_pages button { padding: 0 6px; }
+.st-key-sb_pages button p { font-size: 15px; white-space: nowrap; }
 [data-testid="stSidebarUserContent"] { flex: 1 0 auto; display: flex; flex-direction: column;
     padding-bottom: 1rem !important; }
 [data-testid="stSidebarUserContent"] > div { flex: 1 0 auto; display: flex; flex-direction: column; }
