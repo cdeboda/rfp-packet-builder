@@ -51,7 +51,7 @@ Tip: if you keep the builder on OneDrive, set the OneDrive folder to "Always kee
 
 ## Defaults, Pick Lists and Settings
 
-Defaults and Pick Lists are buttons at the bottom of the sidebar and open as pages; **← Back to project** on each returns to the tab and scroll spot you left. Settings is the ⚙️ cog beside the sidebar title and opens as a popup over the page you're on.
+Defaults and Pick Lists are buttons at the bottom of the sidebar and open as pages; **← Back to project** on each returns to the tab and scroll spot you left. ⚙️ Settings is at the bottom of the sidebar, between the version and Quit, and opens as a popup over the page you're on.
 
 **📝 Defaults**: the wording new projects start with. Its tabs follow the project tabs:
 

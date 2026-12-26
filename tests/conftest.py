@@ -93,7 +93,7 @@ def ok(at):
 
 
 def sidebar_page(at, word: str):
-    if word == "Settings":  # the cog beside the title
+    if word == "Settings":  # in the sidebar footer
         at.button(key="open_settings").click().run()
     else:
         [b for b in at.sidebar.button if word in b.label][0].click().run()

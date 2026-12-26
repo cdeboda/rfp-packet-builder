@@ -74,7 +74,8 @@ if PORTABLE:
 DEFAULT_ROOT = DATA_DIR if PORTABLE else Path.home() / "Documents" / "RFP Builder"
 SETTINGS_FILE = DATA_DIR / "settings.json" if PORTABLE else OLD_SETTINGS_FILE
 
-st.set_page_config(page_title="RFP Builder", page_icon="📄", layout="wide")
+st.set_page_config(page_title=f"RFP Builder v{app_version()[0]}" if app_version()[0] else "RFP Builder",
+                   page_icon="📄", layout="wide")
 
 
 # ------------------------------------------------------------------ helpers
@@ -1934,20 +1935,13 @@ if "reopen" in st.query_params:  # the project that was open before Appearance r
         st.session_state.page = "project"
 settings = load_settings()
 with st.sidebar:
-    st.markdown(  # title and cog on one line at every text size (sizes in px, the title
-        # shrinks with the room left beside the icon)
-        "<style>.st-key-sb_title { flex-wrap: nowrap; align-items: center; gap: 6px;"
-        " container-type: inline-size; }"
+    st.markdown(  # title on one line at every text size (shrinks with the sidebar)
+        "<style>.st-key-sb_title { container-type: inline-size; }"
         ".st-key-sb_title h1 { padding: 0; white-space: nowrap;"
-        " font-size: min(28px, calc((100cqi - 45px) / 6.6)) !important; }"
-        ".st-key-sb_title [data-testid='stButton'] button { min-height: 0; padding: 3px 5px; }"
-        ".st-key-sb_title [data-testid='stButton'] button span { font-size: 22px; }</style>",
+        " font-size: min(28px, calc(100cqi / 6.6)) !important; }</style>",
         unsafe_allow_html=True)
-    with st.container(key="sb_title", horizontal=True, gap="small", wrap=False,
-                      vertical_alignment="center"):
-        st.title("📄 RFP Builder", width="stretch")
-        st.button(":material/settings:", key="open_settings", type="tertiary", help="Settings",
-                  on_click=open_settings)
+    with st.container(key="sb_title"):
+        st.title("📄 RFP Builder")
     if "root_input" not in st.session_state:  # startup folder comes from Settings
         saved_root = settings.get("root")
         if saved_root and stored_folder(saved_root) != saved_root:  # older full path inside
@@ -2154,6 +2148,8 @@ with st.sidebar:
         if _ver:  # opens Settings on About
             st.button(f"RFP Builder v{_ver}", type="tertiary", key="version_about",
                       help="About this version", on_click=open_settings, args=("About",))
+        st.button("Settings", icon=":material/settings:", key="open_settings", type="tertiary",
+                  help="How the builder works, looks and saves", on_click=open_settings)
         st.button("Quit", icon=":material/power_settings_new:", key="quit", type="tertiary",
                   help="Stop the builder and close its window. Your work is saved.",
                   on_click=lambda: st.session_state.__setitem__("quitting", True))
