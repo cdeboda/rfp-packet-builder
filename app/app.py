@@ -586,6 +586,21 @@ def go_tab(label: str) -> None:
     st.session_state.scroll_top = True
 
 
+def link_line(key: str, before: str, link: str, after: str = "", **kw) -> None:
+    """A caption where only the place it names (link) is a link; kw goes to the button."""
+    st.html("""<style>
+[class*="st-key-lnk_"] { gap: 0 !important; }
+[class*="st-key-lnk_"] > :first-child { margin-right: .25rem; }
+[class*="st-key-lnk_"] button { padding: 0; min-height: 0; border: 0; }
+[class*="st-key-lnk_"] button p { font-size: .875rem; text-decoration: underline; }
+</style>""")
+    with st.container(key=f"lnk_{key}", horizontal=True, gap=None, vertical_alignment="center"):
+        st.caption(before, width="content")
+        st.button(link, key=f"golink.{key}", type="tertiary", **kw)
+        if after:
+            st.caption(after, width="content")
+
+
 def nav(i: int) -> None:
     """Back / Next buttons at the bottom of a tab."""
     st.divider()
@@ -1228,7 +1243,8 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
     # grouped like the project tabs: Project (cover), Timeline, Details
     if mode == "defaults":  # what new projects start with
         with st.container(key="libtabs"):
-            tP, t4, tD = st.tabs(["Project", "Timeline", "Details"])
+            tP, t4, tD = st.tabs(["Project", "Timeline", "Details"],
+                                 default=st.session_state.get("defaults_tab", "Project"))
         t5 = t6 = tF = t1 = None
     elif mode == "picklists":
         t1 = st.container()
@@ -1958,8 +1974,13 @@ with st.sidebar:
         dflt = f"Template: {LIB.get('default_template')}"
         src_label = st.selectbox("Start from", labels,
                                  index=labels.index(dflt) if dflt in labels else 0,
-                                 help="Your default template is chosen here automatically "
-                                      "(set it in Settings > Templates).")
+                                 help="Your default template is chosen here automatically.")
+
+        def to_templates():
+            open_settings("Templates")
+            st.session_state.close_menus = True
+
+        link_line("tpl_default", "Set the default in", "⚙️ Settings > Templates", on_click=to_templates)
         keep = st.checkbox("Also copy attached files and rooms", value=False,
                            help="Usually off: a new project has its own BOM, drawings and photos.",
                            disabled=sources[src_label] is None or sources[src_label] in templates)
@@ -2051,7 +2072,9 @@ with st.sidebar:
                 open_in_explorer(Path(current))
         last_saved(Path(current))
 
-    def open_page(name: str) -> None:
+    def open_page(name: str, tab: str = "Project") -> None:
+        if st.session_state.get("page") != "defaults":
+            st.session_state.defaults_tab = tab  # the tab Defaults opens on
         if st.session_state.get("page") not in ("defaults", "picklists"):
             st.session_state.return_tab = st.session_state.get("main_tabs")
         st.session_state.page = name
@@ -2340,7 +2363,8 @@ if tabs[0].open:  # only the open tab is drawn (faster)
                           placeholder=model.SETTINGS["cover_line"],
                           help="Leave blank to use the default from 📝 Defaults > Project.")
             with dsec("Key Dates", key="p.dates"):
-                st.caption("These are the same dates as on the Timeline tab; changing one changes both.")
+                link_line("dates", "These are the same dates as on the", "Timeline tab",
+                          "; changing one changes both.", on_click=go_tab, args=(TAB_LABELS[1],))
                 dc = st.columns(4)
                 mq, mi_, mh = (model.milestone(data, k) for k in ("quote", "install", "handover"))
                 if mq:
@@ -2434,8 +2458,9 @@ if tabs[1].open:  # only the open tab is drawn (faster)
                 st.session_state[k] = bool(T.get("firm_install"))
             T["firm_install"] = st.checkbox(
                 "Installation window is firm (note says all dates are estimates *except* installation)", key=k)
-            st.caption(f"Note printed under the timeline: {T['note_firm' if T['firm_install'] else 'note_rough']}  \n"
-                       "Change this wording in 📝 Defaults > Timeline.")
+            st.caption(f"Note printed under the timeline: {T['note_firm' if T['firm_install'] else 'note_rough']}")
+            link_line("tl_note", "Change this wording in", "📝 Defaults > Timeline",
+                      on_click=open_page, args=("defaults", "Timeline"))
 
         with fc:
             nav(1)

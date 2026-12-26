@@ -49,6 +49,22 @@ def test_version_link_opens_about(data_root):
     assert at.session_state["settings_section"] == "About"
 
 
+def test_links_open_the_place_they_name(data_root):
+    at = start_app(data_root)
+    at.button(key="golink.dates").click().run()
+    assert not at.exception
+    assert at.session_state["main_tabs"] == "2 · Timeline"
+    at.button(key="golink.tl_note").click().run()
+    assert not at.exception
+    assert (at.session_state["page"], at.session_state["defaults_tab"]) == ("defaults", "Timeline")
+    [b for b in at.button if "Back to project" in b.label][0].click().run()
+    assert at.session_state["main_tabs"] == "2 · Timeline"
+    at.button(key="golink.tpl_default").click().run()
+    assert not at.exception
+    assert at.session_state["settings_open"]
+    assert at.session_state["settings_section"] == "Templates"
+
+
 def test_pick_list_buildings_short_names(data_root):
     at = start_app(data_root)
     sidebar_page(at, "Pick Lists")
