@@ -1860,11 +1860,14 @@ if "reopen" in st.query_params:  # the project that was open before Appearance r
         st.session_state.page = "project"
 settings = load_settings()
 with st.sidebar:
-    st.markdown(
-        "<style>.st-key-sb_title { flex-wrap: nowrap; align-items: center; }"
-        ".st-key-sb_title h1 { padding: 0; white-space: nowrap; }"
-        ".st-key-sb_title [data-testid='stButton'] button { min-height: 0; padding: .15rem .3rem; }"
-        ".st-key-sb_title [data-testid='stButton'] button span { font-size: 1.35rem; }"
+    st.markdown(  # title, cog and quit on one line at every text size (sizes in px, the title
+        # shrinks with the room left beside the two icons)
+        "<style>.st-key-sb_title { flex-wrap: nowrap; align-items: center; gap: 6px;"
+        " container-type: inline-size; }"
+        ".st-key-sb_title h1 { padding: 0; white-space: nowrap;"
+        " font-size: min(28px, calc((100cqi - 84px) / 6.6)) !important; }"
+        ".st-key-sb_title [data-testid='stButton'] button { min-height: 0; padding: 3px 5px; }"
+        ".st-key-sb_title [data-testid='stButton'] button span { font-size: 22px; }"
         ".st-key-sb_title .st-key-quit_wrap button { opacity: .65; }"
         ".st-key-sb_title .st-key-quit_wrap button:hover { opacity: 1; }</style>",
         unsafe_allow_html=True)
@@ -2103,7 +2106,7 @@ _projhead = st.container(key="projhead")
 with _projhead:
     if EDITING_TPL:
         with st.container(border=True):
-            b1, b2 = st.columns([5, 1], vertical_alignment="center")
+            b1, b2 = st.columns([4, 1.4], vertical_alignment="center")
             b1.markdown(f"✏️ **Editing template: {folder.name}**  \n:gray[Changes save straight "
                         "into the template. Projects already made from it are not affected.]")
 

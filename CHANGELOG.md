@@ -10,6 +10,7 @@ Newest first. **New:** marks a new feature (listed first); other lines are chang
 - **New:** About shows the version and build date, what's new, where your files are, library versions, and the full changelog and README.
 - **New:** The version under the sidebar title is now a small link that opens About.
 - **New:** Packet look shows a sample heading in the accent color that updates as you pick.
+- The sidebar title, cog and Quit stay on one line at every text size.
 - Settings > Files is now called Saved files, and project backups have their own section.
 - Choosing "Use system default" in Appearance reloads the page once and reopens the project you had open.
 - Faster start: the browser opens once the builder is ready (no more "can't connect" page), the full download includes Python's ready-to-run files so the first start doesn't have to make them, and the PDF and Word libraries load only when needed.
