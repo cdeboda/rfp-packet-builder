@@ -2,7 +2,7 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.1.1 (2026-12-26)
 - Shorter sidebar: New project is a **+** beside Open a project; Move to FY, Save as template and Open project folder are under **Project actions**; Defaults and Pick Lists share a row.
 - Switching the data folder for this session moved from the sidebar to Settings > General (**Folder in use now**).
 - Quit and the version moved from beside the title to the bottom of the sidebar.
