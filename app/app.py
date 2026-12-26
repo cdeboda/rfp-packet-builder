@@ -1812,7 +1812,7 @@ def settings_about() -> None:
                "It runs only on this computer.")
     head, changes = latest_changes(ver)
     if changes:
-        with st.expander(f"What's new in {head}", expanded=True):
+        with st.expander(f"What's new in {head}"):
             st.markdown(changes)
     c1, c2 = st.columns(2)
     with c1:

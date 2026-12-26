@@ -6,6 +6,7 @@ Newest first. **New:** marks a new feature (listed first); other lines are chang
 - Shorter sidebar: New project is a **+** beside Open a project; Move to FY, Save as template and Open project folder are under **Project actions**; Defaults and Pick Lists share a row.
 - Switching the data folder for this session moved from the sidebar to Settings > General (**Folder in use now**).
 - Quit and the version moved from beside the title to the bottom of the sidebar.
+- Settings > About: What's new starts closed; click it to open.
 
 ## v2.1.0 (2026-12-26)
 - **New:** Settings opens as a popup with a menu on the left: General, Templates, Saved files, Appearance, Backups and About, with faint lines between the groups.
