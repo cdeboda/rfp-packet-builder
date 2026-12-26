@@ -2,6 +2,9 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- The Cover Page box on the Project tab has a link to the logo settings.
+
 ## v2.2.0 (2026-12-26)
 - **New:** A logo on the cover page. Upload it in Settings > Packet, choose Top center, Top left or Top right, or hide it.
 - The cover tightens its gaps, then shrinks the logo, to keep a slightly long contents list on one page.

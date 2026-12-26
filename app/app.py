@@ -2464,6 +2464,8 @@ if tabs[0].open:  # only the open tab is drawn (faster)
                     field(P, "cover_line", "Cover page title line", "p.cover",
                           placeholder=model.SETTINGS["cover_line"],
                           help="Leave blank to use the default from 📝 Defaults > Project.")
+                link_line("logo", "Add or change the logo in", "⚙️ Settings > Packet",
+                          on_click=open_settings, args=("Packet",))
             with dsec("Key Dates", key="p.dates"):
                 st.caption("These are the same dates as on the Timeline tab; changing one changes both.")
                 dc = st.columns(4)
