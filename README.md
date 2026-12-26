@@ -2,7 +2,7 @@
 
 Builds the AV contractor RFP/RFQ packet as one PDF. Nothing to install: Python is included in this folder.
 
-See **CHANGELOG.md** for what's new in each update. The version you have is at the top of the sidebar (and in `app\VERSION.txt`).
+See **CHANGELOG.md** for what's new in each update. The version you have is under the title at the top of the sidebar (click it for ⚙️ Settings > About) and in `app\VERSION.txt`.
 
 ## What's in the folder
 
@@ -41,7 +41,7 @@ Tip: if you keep the builder on OneDrive, set the OneDrive folder to "Always kee
    - **Project**: title, year, rooms (type a room and press Enter; room numbers also get a Rooms tab entry, and other text like 'SCI - 2 Rooms TBD' prints as typed), optional Buildings (pick one or more from your Buildings list, or type one and press Enter), cover details, key dates (the same dates as on the Timeline tab, plus a Site walk available on request checkbox that adds a row to Key Dates) and optional Contact details (name, title, email, phone and notes; older 'Submit quotes to' text is split into these automatically)
    - **Timeline**: free-text dates. Assessment, planning and installation have a start and an end. Quote, handover and closure are linked: they fill in from the end of the stage they follow (handover reads 'By <install end>', closure 'Post <install end>') until you type over them; use the Link button to make one follow again.
    - **Details**: one bullet per line. Start a line with **-** to make it a sub-bullet of the line above (**--** for a third level; a long dash from Word autocorrect works too). Empty sections are left out. Each System Requirements category has its own box. AV Sources print first under their own heading, and Design Intent (off by default), Conferencing, Control and Furniture each have an Include section checkbox (unticking leaves the section out of the packet and hides its box; the text is kept). Projects with 2 or more rooms start System Requirements with 'Requirements apply to each room unless noted otherwise.' (untick to remove it). Furniture, OFE and Deinstallation are tables with a quantity column, and they print as tables too; quantity is optional for Furniture and Deinstallation. Furniture also has a Details column (separate options with ;) and an OFE checkbox, plus an optional note printed under the table.
-   - **Rooms**: name, measurements, ceiling height and tiles (plus optional ceiling type, floor and seating), photos with captions, photos per page (2, 4 or 6; when a room has more photos than fit, a second dropdown sets the per-page count for the following pages, e.g. 2 to print the leftovers larger), framing for each photo (a Position slider moves the view across the photo, right showing more of its right side, with ‹ › to nudge it (step size in ⚙️ Settings > General > Room Photos), 50 = centered; the photo card shows the cropped result; or tick No crop), optional notes, and optional room-specific requirements (printed under Room Differences in Project Details and in a box on that room's page). When the project has more than one building, each room picks its Building (rooms start in the first one); it's shown under the room name on its page.
+   - **Rooms**: name, measurements, ceiling height and tiles (plus optional ceiling type, floor and seating), photos with captions, photos per page (2, 4 or 6; when a room has more photos than fit, a second dropdown sets the per-page count for the following pages, e.g. 2 to print the leftovers larger), framing for each photo (a Position slider moves the view across the photo, right showing more of its right side, with ‹ › to nudge it (step size in ⚙️ Settings > General > Room photos), 50 = centered; the photo card shows the cropped result; or tick No crop), optional notes, and optional room-specific requirements (printed under Room Differences in Project Details and in a box on that room's page). When the project has more than one building, each room picks its Building (rooms start in the first one); it's shown under the room name on its page.
    - **Files**: BOM, line drawings, architectural drawings, product docs. ✏️ renames a file, ⭐ saves a copy to your saved files for reuse, 🗑️ deletes it from the project (and its copy in the project folder; your original elsewhere is untouched). **Add from your saved files** adds files you use often without searching for them.
    - **Build**: lists anything missing, then builds the PDF into the project's `output` folder
    Use **Next** and **Back** at the bottom of each tab to move through them in order.
@@ -51,7 +51,7 @@ Tip: if you keep the builder on OneDrive, set the OneDrive folder to "Always kee
 
 ## Defaults, Pick Lists and Settings
 
-Three buttons at the bottom of the sidebar. **← Back to project** on each page returns to the tab and scroll spot you left.
+Three buttons at the bottom of the sidebar. Defaults and Pick Lists open as pages; **← Back to project** on each returns to the tab and scroll spot you left. Settings opens as a popup over the page you're on.
 
 **📝 Defaults**: the wording new projects start with. Its tabs follow the project tabs:
 
@@ -65,11 +65,13 @@ Three buttons at the bottom of the sidebar. **← Back to project** on each page
 - Lists for Buildings, AV Sources, Video, Audio, Conferencing, Control, Furniture, OFE and Deinstallation (in the order the project tabs use them). The Buildings list has a **Short name** column (e.g. SCI) used in the page headers and {building}; the cover and room pages use the full name. When adding buildings, you can type "Science Building | SCI" to fill both at once. Tick items to move them **Up/Down** or **Delete selected**, click an item to fix its wording, type a new one in the empty row at the bottom, or use **Paste several at once** for a block of lines (and items with sub-bullets). On the Details tab, each box has **Add from your list**. **Save to my list** adds any new lines you typed in that box to its list, so the lists grow as you work.
 - **Reset Pick Lists** (bottom of the page) puts the lists back to the built-in starting versions.
 
-**⚙️ Settings**: how the builder works:
+**⚙️ Settings**: how the builder works, in a popup with a menu on the left. Changes save automatically; click **Done** (or outside the popup) to close it.
 
-- **General**: the data folder the builder opens at startup on this PC, packet look (accent color, output file name pattern with {year}, {title}, {rooms}, {fy}, {building}), room photos (photos per page for new rooms, Position arrow step), a Show tips switch for the blue how-to boxes (hover ⓘ tips always stay), and project backups.
+- **General**: the data folder the builder opens at startup on this PC, packet look (accent color with a sample of how headings will look, output file name pattern with {year}, {title}, {rooms}, {fy}, {building}), room photos (photos per page for new rooms, Position arrow step), and a Show tips switch for the blue how-to boxes (hover ⓘ tips always stay).
 - **Templates**: edit a template directly, choose the default template, and delete templates.
-- **Files**: your saved files (BOM, line drawings, architectural drawings, product docs) kept in a **Saved Files** folder inside your data folder. Upload or delete them here; add them to a project from its Files tab.
+- **Saved files**: your saved files (BOM, line drawings, architectural drawings, product docs) kept in a **Saved Files** folder inside your data folder. Upload or delete them here; add them to a project from its Files tab.
+- **Backups**: how often each project saves a backup copy of its project file, and how many to keep.
+- **About**: the version and build date, what's new in this version, where your data and the app are, the library versions, and the full changelog and README. The small **Version** link under the sidebar title opens it too.
 
 Pick lists and wording are saved as `library.yaml` in your data folder, so it travels with your projects. Pick lists show up in every project right away. Default wording only applies to new Blank projects, so changing it never rewrites a packet you've already made. To pull new defaults into an existing project, use a section's **↩️** button and pick **📝 Defaults** (available for cover wording, contact details, timeline phases, Control, deliverables and notes; timeline dates are kept).
 

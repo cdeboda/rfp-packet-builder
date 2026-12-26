@@ -3,6 +3,11 @@
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
 ## Unreleased
+- **New:** Settings opens as a popup with a menu on the left: General, Templates, Saved files, Backups and About.
+- **New:** About shows the version and build date, what's new, where your files are, library versions, and the full changelog and README.
+- **New:** The version under the sidebar title is now a small link that opens About.
+- **New:** Packet look shows a sample heading in the accent color that updates as you pick.
+- Settings > Files is now called Saved files, and project backups have their own section.
 - Setup.bat installs the same exact library versions as the full zip.
 
 ## v2.0.0 (2026-12-26)

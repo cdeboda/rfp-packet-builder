@@ -396,7 +396,7 @@ def star_file(rel: str, slot: str) -> None:
         else:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
-            st.session_state.toast = f"Saved {dst.name} for reuse (⚙️ Settings > Files)."
+            st.session_state.toast = f"Saved {dst.name} for reuse (⚙️ Settings > Saved files)."
     st.button("⭐", key=K(f"star.{rel}"), on_click=save,
               disabled=not (Path(st.session_state.folder) / rel).exists(),
               help="Save a copy to your saved files, so you can add it to other projects "
@@ -425,7 +425,7 @@ def add_from_saved(slot: str, subdir: str, lst: list, docs: bool = False) -> Non
 
 
 def render_saved_files() -> None:
-    """Settings > Files: the files you reuse across projects."""
+    """Settings > Saved files: the files you reuse across projects."""
     st.caption(f"Files you use often, saved in `{Path(st.session_state.lib_root) / model.SAVED_FILES}` "
                "so they travel with your projects. Add them to a project from the Files tab "
                "with **Add from your saved files**, or save a project's file here with its ⭐ "
@@ -874,6 +874,8 @@ def render_templates(lib: dict, root: Path) -> None:
             open_project(templates_dir(root) / name)
             st.session_state.page = "project"
             st.session_state.main_tabs = TAB_LABELS[0]
+            close_settings()
+            st.session_state.settings_rerun_app = True  # the popup alone reruns otherwise
 
         c2.button("✏️ Edit template", disabled=not to_edit, on_click=start_edit,
                   help="Opens the template in the normal tabs. Changes save straight into the "
@@ -1133,8 +1135,9 @@ LIB_CARD_CSS = """<style>
 </style>"""
 
 
-def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
-    """⚙️ Settings (mode "settings") or 📝 Defaults (mode "defaults"); both edit library.yaml."""
+def render_library(lib: dict, root: Path, mode: str = "settings", section: str = "") -> None:
+    """📝 Defaults / 📋 Pick Lists pages, or one section of the ⚙️ Settings popup (mode
+    "settings", section General/Templates/Saved files/Backups); all edit library.yaml."""
     import pandas as pd
     st.html(PANEL_CSS)
     if mode == "defaults":
@@ -1150,17 +1153,18 @@ def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
         title = "⚙️ Settings"
         cap = (f"How the builder works on this PC and for your projects, saved automatically "
                f"to `{root / library.LIB_FILE}`.")
-    # title and Back button stay pinned at the top while scrolling, like a project's header
-    # shown as a card over a dimmed background, so these pages read as separate windows
-    st.html(LIB_CARD_CSS)
-    # title and Back button (one line) stay pinned at the top while scrolling, with the tabs
-    with st.container(key="libhead"):
-        h1, h2 = st.columns([4, 1], vertical_alignment="center")
-        h1.header(title)
-        back = h2.button("← Back to project" if st.session_state.get("folder") else "← Back")
-    st.html(STICKY_JS, unsafe_allow_javascript=True)
-    scroll_to_top_if_asked()
-    st.caption(cap)
+    back = False
+    if mode != "settings":  # Settings is a popup with its own title; these two are pages
+        # shown as a card over a dimmed background, so these pages read as separate windows
+        st.html(LIB_CARD_CSS)
+        # title and Back button (one line) stay pinned at the top while scrolling, with the tabs
+        with st.container(key="libhead"):
+            h1, h2 = st.columns([4, 1], vertical_alignment="center")
+            h1.header(title)
+            back = h2.button("← Back to project" if st.session_state.get("folder") else "← Back")
+        st.html(STICKY_JS, unsafe_allow_javascript=True)
+        scroll_to_top_if_asked()
+        st.caption(cap)
     if back:
         st.session_state.page = "project"
         if st.session_state.get("return_tab") in TAB_LABELS:  # same tab and spot as before
@@ -1225,10 +1229,12 @@ def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
     elif mode == "picklists":
         t1 = st.container()
         t5 = t6 = tF = tP = t4 = tD = None
-    else:  # how the app works
-        with st.container(key="libtabs"):
-            t5, t6, tF = st.tabs(["General", "Templates", "Files"])
+    else:  # how the app works: one section of the Settings popup at a time
+        t5, t6, tF, tB = (st.container() if section == name else None
+                          for name in ("General", "Templates", "Saved files", "Backups"))
         tP = t4 = tD = t1 = None
+    if mode != "settings":
+        tB = None
 
     def spanel(title):  # a plain bordered box with a small header, like the rest of these pages
         box = st.container(border=True)
@@ -1437,7 +1443,7 @@ def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
         with t5:
             g = lib["general"]
             with st.container(border=True):
-                st.markdown("##### Default Data Folder")
+                st.markdown("##### Default data folder")
                 st.caption("The folder the builder opens when it starts on this PC. Leave blank to use "
                            "the data folder inside the builder. A folder inside the builder's own "
                            "folder is saved as a relative location (e.g. data), so it still works "
@@ -1465,7 +1471,7 @@ def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
                     sett["root"] = val or None
                     save_settings(sett)
             with st.container(border=True):
-                st.markdown("##### Packet Look")
+                st.markdown("##### Packet look")
                 ak = LK("g.accent")
                 if ak not in st.session_state:
                     st.session_state[ak] = g.get("accent") or "#1F3864"
@@ -1477,6 +1483,13 @@ def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
                     st.session_state[ak] = "#1F3864"
 
                 c2.button("Back to navy (#1F3864)", on_click=reset_accent)
+                acc = html.escape(g["accent"] or "#1F3864")
+                st.markdown(  # a sample of how headings look in the packet, following the picker
+                    f'<div style="border:1px solid rgba(128,128,128,.35);border-radius:6px;'
+                    f'overflow:hidden;max-width:360px;margin:.2rem 0 .8rem 0;">'
+                    f'<div style="height:12px;background:{acc};"></div>'
+                    f'<div style="padding:.5rem .8rem .6rem .8rem;font-weight:700;font-size:20px;'
+                    f'color:{acc};">Project Timeline</div></div>', unsafe_allow_html=True)
                 lfield(g, "name_pattern", "Output file name pattern", "g.pattern",
                        help="Use {year}, {title}, {rooms}, {building} (short codes) and {fy} (the fiscal-year folder). Parts that "
                             "are empty are left out along with their dash. A project's own file name "
@@ -1487,7 +1500,7 @@ def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
                     {"project": {"year": "2027", "title": "Hyflex Classroom Upgrade", "fy": "FY28",
                                  "room_list": ["R101"]}, "rooms": []}, g["name_pattern"]))
             with st.container(border=True):
-                st.markdown("##### Room Photos")
+                st.markdown("##### Room photos")
                 k = LK("g.nudge_step")
                 if k not in st.session_state:
                     st.session_state[k] = int(g.get("nudge_step", 1))
@@ -1514,8 +1527,11 @@ def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
                     "Show the blue how-to tips", key=tk,
                     help="The blue how-to boxes on the project tabs, Defaults and Pick Lists. "
                          "Hover tips (ⓘ) always stay.")
+    if tB is not None:
+        with tB:
+            g = lib["general"]
             with st.container(border=True):
-                st.markdown("##### Project Backups")
+                st.markdown("##### Project backups")
                 st.caption("Each project keeps copies of its project file in a backups folder, so a "
                            "mistake can be undone by copying one back.")
                 c1, c2 = st.columns(2)
@@ -1569,14 +1585,137 @@ def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
         reset_box("picklists")
 
 
+
+# ------------------------------------------------------------------ Settings popup
+
+SETTINGS_SECTIONS = ["General", "Templates", "Saved files", "Backups", "About"]
+SETTINGS_CSS = """<style>
+/* the left-hand section list looks like a menu, not a set of radio buttons */
+.st-key-settings_nav [data-testid="stRadio"] [role="radiogroup"] { gap: 0.15rem; flex-direction: column; }
+.st-key-settings_nav [data-testid="stRadio"] [role="radiogroup"] > * { align-self: stretch; }
+.st-key-settings_nav [data-testid="stRadio"] label {
+    width: 100%; margin: 0; padding: 0.45rem 0.75rem; border-radius: 0.5rem; cursor: pointer; }
+.st-key-settings_nav [data-testid="stRadioOption"] > div > div:not([data-testid="stMarkdownContainer"]) {
+    display: none; }  /* the circle */
+.st-key-settings_nav [data-testid="stRadio"] label:hover { background: rgba(128, 128, 128, 0.12); }
+.st-key-settings_nav [data-testid="stRadio"] label:has(input:checked) {
+    background: rgba(128, 128, 128, 0.22); font-weight: 600; }
+.st-key-settings_nav [role="radiogroup"] > :last-child { margin-top: 1.1rem; }  /* About, set apart */
+.st-key-settings_nav { border-right: 1px solid rgba(128, 128, 128, 0.28); padding-right: 0.75rem;
+    min-height: 100%; }
+</style>"""
+
+
+def open_settings(section: str = "General") -> None:
+    st.session_state.settings_open = True
+    st.session_state.settings_section = section
+    # fresh keys so its boxes load from the library (they weren't on screen while it was shut)
+    st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+
+
+def close_settings() -> None:
+    st.session_state.settings_open = False
+
+
+def _doc_text(name: str) -> str:
+    """README.md or CHANGELOG.md, one level above app\\ (empty when missing)."""
+    try:
+        return (APP_HOME / name).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def latest_changes(ver: str) -> tuple[str, str]:
+    """(heading, entries) of this version's changelog section, else the newest one."""
+    parts = re.split(r"^## +(.+)$", _doc_text("CHANGELOG.md"), flags=re.M)
+    sections = [(parts[i].strip(), parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
+    for head, body in sections:
+        if ver and head.split()[0] in (ver, "v" + ver):
+            return head.split()[0], body
+    return sections[0] if sections else ("", "")
+
+
+def _lib_version(name: str) -> str:
+    from importlib import metadata
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return "?"
+
+
+def settings_about() -> None:
+    ver, built = app_version()
+    st.markdown("##### About")
+    st.markdown(f"**RFP Builder {ver}**" + (f" · built {built}" if built else ""))
+    st.caption("Builds project information packets for requesting vendor proposals and quotes. "
+               "It runs only on this computer.")
+    head, changes = latest_changes(ver)
+    if changes:
+        with st.expander(f"What's new in {head}", expanded=True):
+            st.markdown(changes)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Your files**")
+        data_root = Path(st.session_state.get("lib_root") or DEFAULT_ROOT)
+        st.caption(f"Data: `{data_root}`  \nApp: `{APP_DIR}`")
+        if st.button("Open data folder", help="Opens the folder in File Explorer."):
+            open_in_explorer(data_root)
+    with c2:
+        import platform
+        st.markdown("**Built with**")
+        st.caption(f"Python {platform.python_version()}  \nStreamlit {_lib_version('streamlit')}  \n"
+                   f"ReportLab {_lib_version('reportlab')}  \npypdf {_lib_version('pypdf')}")
+    for label, name in (("Changelog", "CHANGELOG.md"), ("README", "README.md")):
+        with st.expander(label):
+            txt = _doc_text(name)
+            if not txt:
+                st.caption(f"{name} wasn't found next to the app folder.")
+                continue
+            with st.container(height=420, border=False):
+                st.markdown(re.sub(r"\A\s*# [^\n]*\n", "", txt))  # the expander names the file
+
+
+@st.dialog("Settings", width=980, on_dismiss=close_settings)
+def settings_dialog() -> None:
+    st.markdown(SETTINGS_CSS, unsafe_allow_html=True)
+    if "toast" in st.session_state:  # a change in here reruns only the popup
+        st.toast(st.session_state.pop("toast"))
+    if st.session_state.get("settings_section") not in SETTINGS_SECTIONS:
+        st.session_state.settings_section = "General"
+    nav, main = st.columns([1, 4], gap="medium")
+    with nav.container(key="settings_nav"):
+        section = st.radio("Section", SETTINGS_SECTIONS, key="settings_section",
+                           label_visibility="collapsed")
+    with main:
+        if section == "About":
+            settings_about()
+        else:
+            render_library(LIB, root, "settings", section)
+            save_library_if_changed()
+    st.divider()
+    c1, c2 = st.columns([1, 5], vertical_alignment="center")
+    if c1.button("Done", type="primary", key="settings_done", width="stretch"):
+        close_settings()
+        st.rerun()
+    c2.caption("Changes save automatically.")
+    if st.session_state.pop("settings_rerun_app", False):  # e.g. a template was opened to edit
+        st.rerun()
+
 # ------------------------------------------------------------------ sidebar
 
 settings = load_settings()
 with st.sidebar:
     st.title("📄 RFP Builder")
     _ver, _built = app_version()
-    if _ver:
-        st.caption(f"Version {_ver}" + (f" · built {_built}" if _built else ""))
+    if _ver:  # small grey link under the title; opens Settings on About
+        st.markdown("<style>.st-key-sidebar_version { margin-top: -1rem; }"
+                    ".st-key-sidebar_version button { min-height: 0; padding: 0; opacity: 0.6; }"
+                    ".st-key-sidebar_version button p { font-size: 0.8rem; text-decoration: underline; }"
+                    ".st-key-sidebar_version button:hover { opacity: 0.95; }</style>",
+                    unsafe_allow_html=True)
+        with st.container(key="sidebar_version"):
+            st.button(f"Version {_ver}", type="tertiary", key="version_about",
+                      help="About this version", on_click=open_settings, args=("About",))
     if "root_input" not in st.session_state:  # startup folder comes from Settings
         saved_root = settings.get("root")
         if saved_root and stored_folder(saved_root) != saved_root:  # older full path inside
@@ -1732,7 +1871,7 @@ with st.sidebar:
     st.divider()
 
     def open_page(name: str) -> None:
-        if st.session_state.get("page") not in ("library", "defaults", "picklists"):
+        if st.session_state.get("page") not in ("defaults", "picklists"):
             st.session_state.return_tab = st.session_state.get("main_tabs")
         st.session_state.page = name
         st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1  # same, for Settings
@@ -1744,9 +1883,9 @@ with st.sidebar:
     st.button("📋 Pick Lists", width="stretch", on_click=open_page, args=("picklists",),
               type="primary" if st.session_state.get("page") == "picklists" else "secondary",
               help="The items behind 'Add from your list' in projects")
-    st.button("⚙️ Settings", width="stretch", on_click=open_page, args=("library",),
-              type="primary" if st.session_state.get("page") == "library" else "secondary",
-              help="Data folder, packet look, backups, templates and saved files")
+    st.button("⚙️ Settings", width="stretch", on_click=open_settings,
+              type="primary" if st.session_state.get("settings_open") else "secondary",
+              help="Data folder, packet look, templates, saved files, backups and About")
 
 def save_library_if_changed() -> None:
     dump = yaml.safe_dump(LIB, sort_keys=False)
@@ -1755,12 +1894,16 @@ def save_library_if_changed() -> None:
         st.session_state.lib_saved = dump
 
 
+if st.session_state.get("page") == "library":  # Settings was a page before v2.1.0
+    st.session_state.page = "project"
+if st.session_state.get("settings_open"):
+    settings_dialog()
+
 if "toast" in st.session_state:
     st.toast(st.session_state.pop("toast"))
 
-if st.session_state.get("page") in ("library", "defaults", "picklists"):
-    render_library(LIB, root, {"defaults": "defaults", "picklists": "picklists"}.get(
-        st.session_state.page, "settings"))
+if st.session_state.get("page") in ("defaults", "picklists"):
+    render_library(LIB, root, st.session_state.page)
     save_library_if_changed()
     st.stop()
 
@@ -1797,8 +1940,8 @@ with _projhead:
             def done_editing():
                 st.session_state.folder = None
                 st.session_state.data = None
-                st.session_state.page = "library"
-                st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+                st.session_state.page = "project"
+                open_settings("Templates")  # back where the edit started
 
             b2.button("Done editing", type="primary", on_click=done_editing, width="stretch")
     st.header(model.project_title(data) or folder.name)

@@ -18,11 +18,35 @@ def test_settings_pages_and_back(data_root):
     at = start_app(data_root)
     at.session_state["main_tabs"] = "3 · Details"
     ok(at)
-    for page in ("Defaults", "Pick Lists", "Settings"):
+    for page in ("Defaults", "Pick Lists"):
         sidebar_page(at, page)
     [b for b in at.button if "Back to project" in b.label][0].click().run()
     assert not at.exception
     assert at.session_state["main_tabs"] == "3 · Details"
+
+
+def test_settings_popup_sections_and_done(data_root):
+    at = start_app(data_root)
+    at.session_state["main_tabs"] = "3 · Details"
+    ok(at)
+    sidebar_page(at, "Settings")
+    assert at.session_state["settings_open"]
+    for sec in ("General", "Templates", "Saved files", "Backups", "About"):
+        at.radio(key="settings_section").set_value(sec).run()
+        assert not at.exception, (sec, at.exception)
+    assert any("RFP Builder" in m.value for m in at.markdown)
+    at.button(key="settings_done").click().run()
+    assert not at.exception
+    assert not at.session_state["settings_open"]
+    assert at.session_state["main_tabs"] == "3 · Details"  # the project stayed open behind it
+
+
+def test_version_link_opens_about(data_root):
+    at = start_app(data_root)
+    at.button(key="version_about").click().run()
+    assert not at.exception
+    assert at.session_state["settings_open"]
+    assert at.session_state["settings_section"] == "About"
 
 
 def test_pick_list_buildings_short_names(data_root):
@@ -70,7 +94,7 @@ def test_photo_nudge_uses_step_setting(data_root):
     at = start_app(data_root)
     sidebar_page(at, "Settings")
     [n for n in at.number_input if n.label == "Position arrow step"][0].set_value(5).run()
-    [b for b in at.button if "Back to project" in b.label][0].click().run()
+    at.button(key="settings_done").click().run()
     at.session_state["main_tabs"] = "4 · Rooms"
     ok(at)
     before = at.session_state["data"]["rooms"][0]["photos"][0].get("pos", 50)
