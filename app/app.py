@@ -2391,7 +2391,7 @@ if tabs[0].open:  # only the open tab is drawn (faster)
                     help="Printed on the cover, in the page headers and on each room page. With more "
                          "than one, each room picks its building on the Rooms tab (rooms start in the "
                          "first one).") if b.strip()]
-                link_line("buildings", "Keep the list, with short names for the page headers, in",
+                link_line("buildings", "Edit your buildings and their short names in",
                           "📋 Pick Lists > Buildings", on_click=open_page, args=("picklists", "Buildings"))
                 model.sync_building_short(data, LIB.get("building_short", {}))
             with dsec("Cover Page", key="p.cover"):
