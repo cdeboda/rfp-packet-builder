@@ -423,7 +423,7 @@ def logo_on_paper(path: Path) -> Image.Image:
     return paper.convert("RGB")
 
 
-def _cover_logo() -> list:
+def _cover_logo(max_h: float = LOGO_MAX[1]) -> list:
     """The logo's own row at the top of the cover; nothing when there's none to show."""
     path = SETTINGS.get("logo")
     if not path:
@@ -431,7 +431,7 @@ def _cover_logo() -> list:
     try:
         raw = Path(path).read_bytes()
         w, h = ImageReader(io.BytesIO(raw)).getSize()
-        k = min(LOGO_MAX[0] / w, LOGO_MAX[1] / h)
+        k = min(LOGO_MAX[0] / w, max_h / h)
         pic = PageImage(io.BytesIO(raw), width=w * k, height=h * k, mask="auto")
     except Exception:  # noqa: BLE001 - a damaged or missing logo never stops the packet
         return []
@@ -444,18 +444,39 @@ def _cover_logo() -> list:
     return [row, Spacer(1, 0.2 * inch)]
 
 
+# How the cover makes itself fit on one page, tried in order: (blank gaps, tallest logo in inches)
+COVER_FITS = [(1, 1), (0.5, 1), (0.5, 0.85), (0.5, 0.7), (0.5, 0.5)]
+
+
 def cover_pdf(data: dict, contents: list[tuple[str, int, int]], total: int,
               links: list | None = None) -> bytes:
-    """contents: (section title, first page, level) rows for the table."""
+    """contents: (section title, first page, level) rows for the table. When they don't fit on one
+    page the gaps are tightened, then the logo shrunk; if that isn't enough, the normal layout
+    runs onto a second page."""
+    first = None
+    for gaps, logo_h in COVER_FITS if SETTINGS.get("logo") else COVER_FITS[:2]:
+        spots: list = []  # each try records its own places for the contents links
+        pdf = _cover(data, contents, total, spots, gaps, logo_h * inch)
+        first = first or (pdf, spots)
+        if _count_pages(pdf) == 1:
+            break
+    else:
+        pdf, spots = first
+    if links is not None:
+        links.extend(spots)
+    return pdf
+
+
+def _cover(data: dict, contents: list, total: int, links: list, gaps: float, logo_h: float) -> bytes:
     p = data["project"]
     buf = io.BytesIO()
     big = ParagraphStyle("big", fontName=BOLD, fontSize=24, leading=30,
                          alignment=TA_CENTER, textColor=ACCENT)
     mid = ParagraphStyle("mid", fontName=FONT, fontSize=14, leading=19, alignment=TA_CENTER)
     small = ParagraphStyle("small", fontName=FONT, fontSize=11, leading=15, alignment=TA_CENTER)
-    logo = _cover_logo()
+    logo = _cover_logo(logo_h)
     story = [
-        Spacer(1, (0.2 if logo else 0.4) * inch),
+        Spacer(1, (0.2 if logo else 0.4) * gaps * inch),
         *logo,
         Paragraph(x(p.get("cover_line") or SETTINGS.get("cover_line")
                     or "Request for Proposal: AV Contractor"), mid),
@@ -467,7 +488,7 @@ def cover_pdf(data: dict, contents: list[tuple[str, int, int]], total: int,
         *([Paragraph(f"Building{'s' if len(buildings(data)) > 1 else ''}: "
                      + x(", ".join(buildings(data))), small)] if buildings(data) else []),
         Paragraph(f"Rooms: {x(rooms_label(data) or 'TBD')}", small),
-        Spacer(1, 0.3 * inch),
+        Spacer(1, 0.3 * gaps * inch),
     ]
 
     # key dates (with the site walk), then the optional contact block, each in its own small table
@@ -489,7 +510,7 @@ def cover_pdf(data: dict, contents: list[tuple[str, int, int]], total: int,
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
-        story.extend([Paragraph(x(title), head_style), t, Spacer(1, 0.3 * inch)])
+        story.extend([Paragraph(x(title), head_style), t, Spacer(1, 0.3 * gaps * inch)])
 
     dates = []
     sub = data.get("submission", {})
@@ -516,7 +537,7 @@ def cover_pdf(data: dict, contents: list[tuple[str, int, int]], total: int,
                 story.append(Paragraph(reach, cst))
             if v["notes"]:
                 story.append(Paragraph(x(v["notes"]).replace("\n", "<br/>"), cst))
-            story.append(Spacer(1, 0.3 * inch))
+            story.append(Spacer(1, 0.3 * gaps * inch))
 
     story.append(Paragraph("Contents", head_style))
     toc_rows = []
@@ -525,8 +546,7 @@ def cover_pdf(data: dict, contents: list[tuple[str, int, int]], total: int,
         style = ParagraphStyle("tc", fontName=BOLD if level == 0 else FONT,
                                fontSize=10.5 if level == 0 else 9.5, leading=13)
         cell = Paragraph(indent + x(title), style)
-        if links is not None:
-            cell = [_Spot(links, page), cell]
+        cell = [_Spot(links, page), cell]
         toc_rows.append([cell, Paragraph(str(page), style)])
     if toc_rows:
         t = Table(toc_rows, colWidths=[5.6 * inch, 0.6 * inch])

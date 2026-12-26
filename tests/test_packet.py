@@ -98,3 +98,26 @@ def test_tall_and_damaged_logo(data_root, tmp_path, monkeypatch):
     assert abs((box[3] - box[1]) - 72) < 1 and abs((box[2] - box[0]) - 36) < 1  # 1 in tall
     logo.write_bytes(b"not a picture")
     assert _cover_images(data)[0] == []  # the packet still builds
+
+
+def test_cover_fits_itself_on_one_page(data_root, tmp_path, monkeypatch):
+    from packet import pages
+    data = model.load(data_root / PROJECT)
+    logo = pages.prepare_logo(_logo(tmp_path / "in.png", (600, 600)), tmp_path / "Cover Logo.png")
+    monkeypatch.setitem(model.SETTINGS, "logo", str(logo))
+
+    def rows(n):
+        return [(f"Section {i}", i + 2, 0) for i in range(n)]
+
+    def fits_plain(n):
+        return pages._count_pages(pages._cover(data, rows(n), 99, [], 1, 72)) == 1
+
+    n = 1
+    while fits_plain(n):
+        n += 1
+    for extra in range(4):  # the first lists that used to spill now fit
+        links: list = []
+        pdf = pages.cover_pdf(data, rows(n + extra), 99, links)
+        assert pages._count_pages(pdf) == 1
+        assert len(links) == n + extra  # one link per row, from the layout that was used
+    assert pages._count_pages(pages.cover_pdf(data, rows(60), 99)) > 1  # really long: a second page

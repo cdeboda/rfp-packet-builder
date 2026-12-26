@@ -4,6 +4,7 @@ Newest first. **New:** marks a new feature (listed first); other lines are chang
 
 ## Unreleased
 - **New:** A logo on the cover page. Upload it in Settings > Packet, choose Top center, Top left or Top right, or hide it.
+- The cover tightens its gaps, then shrinks the logo, to keep a slightly long contents list on one page.
 - The page preview shows a new accent color or cover title line right away.
 - The page preview (and its ? tip) no longer shifts left and right at some window sizes.
 - Clearer wording for the Pick Lists link under Buildings on the Project tab.
