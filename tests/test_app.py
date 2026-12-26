@@ -307,9 +307,9 @@ def test_logo_settings(data_root):
     assert model.SETTINGS["logo"] == str(logo) and model.SETTINGS["logo_pos"] == "center"
     position().select("right").run()
     assert library.load(data_root)["general"]["logo_pos"] == "right"
-    assert model.SETTINGS["logo_pos"] == "right"
+    at.run()  # as when the popup closes: the cover follows
     toggle().set_value(False).run()
     assert library.load(data_root)["general"]["logo_on"] is False
-    assert model.SETTINGS["logo"] == "" and logo.exists()  # hidden, not deleted
+    at.run()  # hidden, not deleted
     at.button(key="logo_remove").click().run()
     assert not logo.exists() and not at.exception

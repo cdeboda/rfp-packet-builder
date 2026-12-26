@@ -1208,21 +1208,27 @@ def render_logo(g: dict, root: Path, LK) -> None:
             st.image(pages.logo_on_paper(logo), width=260)
         except Exception:  # noqa: BLE001
             st.warning("The logo file can't be read. Upload it again.")
+    on_key, pos_key = LK("g.logo_on"), LK("g.logo_pos")
+    if on_key not in st.session_state:
+        st.session_state[on_key] = bool(g.get("logo_on", True))
+    if pos_key not in st.session_state:
+        st.session_state[pos_key] = g.get("logo_pos") if g.get("logo_pos") in LOGO_POS else "center"
     n = st.session_state.get("logo_up", 0)
-    up = st.file_uploader("Replace the logo" if has else "Upload a logo", type=["png", "jpg", "jpeg"],
-                          key=f"logo_up.{n}")
-    if up:
+
+    # These run before the popup redraws. The cover preview behind it follows when the popup closes;
+    # redrawing the whole app here would scroll the popup back to the top.
+    def upload():
+        up = st.session_state.get(f"logo_up.{n}")
+        if not up:
+            return
         try:
             pages.prepare_logo(up, logo)
         except Exception:  # noqa: BLE001
-            st.warning("That picture couldn't be used. Try another PNG or JPG.")
+            st.session_state.toast = "That picture couldn't be used. Try another PNG or JPG."
         else:
-            g["logo_on"] = True
-            st.session_state.logo_up = n + 1
-            st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1  # the switch reloads
+            g["logo_on"] = st.session_state[on_key] = True
             st.session_state.toast = "Logo saved."
-            save_library_if_changed()
-            st.rerun()
+        st.session_state.logo_up = n + 1  # an empty upload box again
 
     def remove():
         try:
@@ -1230,18 +1236,12 @@ def render_logo(g: dict, root: Path, LK) -> None:
             st.session_state.toast = "Logo removed."
         except OSError:
             st.session_state.toast = "The logo couldn't be removed; it may be open in another program."
-        st.session_state.settings_rerun_app = True  # redraw the cover preview behind the popup
-
-    on_key, pos_key = LK("g.logo_on"), LK("g.logo_pos")
-    if on_key not in st.session_state:
-        st.session_state[on_key] = bool(g.get("logo_on", True))
-    if pos_key not in st.session_state:
-        st.session_state[pos_key] = g.get("logo_pos") if g.get("logo_pos") in LOGO_POS else "center"
 
     def changed():
         g["logo_on"], g["logo_pos"] = st.session_state[on_key], st.session_state[pos_key]
-        st.session_state.settings_rerun_app = True
 
+    st.file_uploader("Replace the logo" if has else "Upload a logo", type=["png", "jpg", "jpeg"],
+                     key=f"logo_up.{n}", on_change=upload)
     st.toggle("Show logo on the cover", key=on_key, disabled=not has, on_change=changed)
     c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
     c1.selectbox("Position", list(LOGO_POS), key=pos_key, format_func=LOGO_POS.get,
