@@ -31,6 +31,8 @@ def prune(out: Path) -> None:
         for p in list(site.glob(name)) + list(site.glob(f"{name}-*.dist-info")):
             shutil.rmtree(p, ignore_errors=True)
     shutil.rmtree(site / "share", ignore_errors=True)  # pydeck's notebook files
+    # pip's command launchers (streamlit.exe etc.): unused, and they hold the build PC's Python path
+    shutil.rmtree(site / "bin", ignore_errors=True)
     for pkg in ("numpy", "pandas", "pyarrow"):  # their own test suites (~30 MB)
         for t in list((site / pkg).rglob("tests")):
             if t.is_dir():

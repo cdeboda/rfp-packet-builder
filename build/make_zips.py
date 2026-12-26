@@ -60,10 +60,13 @@ def main() -> int:
         if not (py / "python.exe").exists():
             print(f"No python.exe in {py}: run build/make_python.py first, or use --app-only.")
             return 1
-        here = str(py.resolve()).encode()  # .pyc files must not hold the build PC's folders
-        bad = [f for f in py.rglob("*.pyc") if here in f.read_bytes()]
+        # no file in python\\ may hold the build PC's folders (they can include a user name)
+        marks = {str(py.resolve()), str(REPO), str(Path(sys.executable).resolve().parent)}
+        marks = [m.encode() for m in marks] + [m.encode("utf-16-le") for m in marks]
+        bad = [f for f in py.rglob("*") if f.is_file() and any(m in f.read_bytes() for m in marks)]
         if bad:
-            print(f"{len(bad)} .pyc files hold a build folder path (e.g. {bad[0]}): rebuild python\\.")
+            print(f"{len(bad)} files in python\\ hold a build folder path (e.g. {bad[0]}): "
+                  "rebuild python\\.")
             return 1
         full_zip = out / f"{NAME} v{version} (full).zip"
         with zipfile.ZipFile(full_zip, "w") as z:

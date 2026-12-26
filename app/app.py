@@ -1597,7 +1597,8 @@ SETTINGS_DIVIDERS = ("Templates", "Backups", "About")  # a faint line above each
 SETTINGS_CSS = """<style>
 /* the left-hand section list looks like a menu, not a set of radio buttons */
 .st-key-settings_nav [data-testid="stRadio"] [role="radiogroup"] { gap: 0.15rem; flex-direction: column; }
-.st-key-settings_nav [data-testid="stRadio"] [role="radiogroup"] > * { align-self: stretch; }
+.st-key-settings_nav [data-testid="stRadio"], .st-key-settings_nav [role="radiogroup"] { width: 100%; }
+.st-key-settings_nav [data-testid="stRadio"] [role="radiogroup"] > * { align-self: stretch; width: 100%; }
 .st-key-settings_nav [data-testid="stRadio"] label {
     width: 100%; margin: 0; padding: 0.45rem 0.75rem; border-radius: 0.5rem; cursor: pointer; }
 .st-key-settings_nav [data-testid="stRadioOption"] > div > div:not([data-testid="stMarkdownContainer"]) {
@@ -1671,6 +1672,8 @@ def apply_appearance() -> None:
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
     if st.session_state.pop("reload_for_theme", False):
         st.query_params["open"] = "appearance"
+        if st.session_state.get("folder"):  # a reload starts afresh: reopen this project after it
+            st.query_params["reopen"] = st.session_state.folder
         st.html("<script>setTimeout(() => window.location.reload(), 150);</script>",
                 unsafe_allow_javascript=True)
         st.stop()
@@ -1730,8 +1733,8 @@ def quit_if_asked() -> None:
     """After Quit, the run has finished and saved everything: show a stopped page, then stop."""
     if not st.session_state.get("quitting"):
         return
-    st.html("""<script>
-const d = document;
+    st.iframe("""<script>
+const d = window.parent.document;
 const s = d.createElement("style");  // hide Streamlit's "Connection error" box once the server is gone
 s.textContent = '[data-testid="stDialog"],[role="dialog"]{display:none!important}';
 d.head.appendChild(s);
@@ -1745,7 +1748,7 @@ o.innerHTML = "<h2 style='margin:0'>RFP Builder has stopped</h2>"
   + "To start again, open RFP Builder.bat.</p>";
 d.body.appendChild(o);
 try { window.top.close(); } catch (e) {}
-</script>""", unsafe_allow_javascript=True)
+</script>""", height=1)
     quit_app.stop_soon()
     st.stop()
 
@@ -1850,6 +1853,11 @@ def settings_dialog() -> None:
 # ------------------------------------------------------------------ sidebar
 
 apply_appearance()
+if "reopen" in st.query_params:  # the project that was open before Appearance reloaded the page
+    _reopen = Path(st.query_params.pop("reopen"))
+    if (_reopen / model.PROJECT_FILE).exists() and not st.session_state.get("folder"):
+        open_project(_reopen)
+        st.session_state.page = "project"
 settings = load_settings()
 with st.sidebar:
     st.markdown(
