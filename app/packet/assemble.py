@@ -5,7 +5,6 @@ import io
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pypdf import PdfReader, PdfWriter
 
 from . import pages
 from .model import output_name, project_title
@@ -51,6 +50,7 @@ class FileInUse(Exception):
 
 
 def check(folder: Path, data: dict) -> Check:
+    from pypdf import PdfReader  # loaded only when needed, for a faster start
     """What's missing or worth a second look before building."""
     folder = Path(folder)
     res = Check()
@@ -154,6 +154,7 @@ def _parts(folder: Path, data: dict) -> list[Part]:
 
 def build(folder: Path, data: dict, out_path: Path | None = None) -> tuple[Path, int]:
     """Build the packet. Returns (output path, page count)."""
+    from pypdf import PdfReader, PdfWriter
     folder = Path(folder)
     from .model import sync_dates
     sync_dates(data)

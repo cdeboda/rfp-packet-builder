@@ -15,8 +15,8 @@ See **CHANGELOG.md** for what's new in each update. The version you have is unde
 ## Start
 
 1. Put this whole **RFP Builder** folder wherever you like: your PC, a USB stick, a network drive or OneDrive.
-2. Double-click **RFP Builder.bat**. A small black window opens and your browser opens on the form. The first start on a new PC can take 20 to 30 seconds.
-3. Keep the black window open while you work. Close it when you're done.
+2. Double-click **RFP Builder.bat**. A small black window opens, and your browser opens on the form as soon as it's ready (usually a few seconds).
+3. Keep the black window open while you work. When you're done, click the **⏻ Quit** button beside the sidebar title (your work is saved first; the window closes, and so does the tab when the browser allows it), or just close the black window.
 
 If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. This only happens for files downloaded from the internet. To avoid it, right-click the downloaded zip, choose **Properties**, tick **Unblock**, and then unzip.
 
@@ -51,7 +51,7 @@ Tip: if you keep the builder on OneDrive, set the OneDrive folder to "Always kee
 
 ## Defaults, Pick Lists and Settings
 
-Three buttons at the bottom of the sidebar. Defaults and Pick Lists open as pages; **← Back to project** on each returns to the tab and scroll spot you left. Settings opens as a popup over the page you're on.
+Defaults and Pick Lists are buttons at the bottom of the sidebar and open as pages; **← Back to project** on each returns to the tab and scroll spot you left. Settings is the ⚙️ cog beside the sidebar title and opens as a popup over the page you're on.
 
 **📝 Defaults**: the wording new projects start with. Its tabs follow the project tabs:
 
@@ -65,9 +65,10 @@ Three buttons at the bottom of the sidebar. Defaults and Pick Lists open as page
 - Lists for Buildings, AV Sources, Video, Audio, Conferencing, Control, Furniture, OFE and Deinstallation (in the order the project tabs use them). The Buildings list has a **Short name** column (e.g. SCI) used in the page headers and {building}; the cover and room pages use the full name. When adding buildings, you can type "Science Building | SCI" to fill both at once. Tick items to move them **Up/Down** or **Delete selected**, click an item to fix its wording, type a new one in the empty row at the bottom, or use **Paste several at once** for a block of lines (and items with sub-bullets). On the Details tab, each box has **Add from your list**. **Save to my list** adds any new lines you typed in that box to its list, so the lists grow as you work.
 - **Reset Pick Lists** (bottom of the page) puts the lists back to the built-in starting versions.
 
-**⚙️ Settings**: how the builder works, in a popup with a menu on the left. Changes save automatically; click **Done** (or outside the popup) to close it.
+**⚙️ Settings**: how the builder works, in a popup with a menu on the left (General and Appearance; Templates and Saved files; Backups; About). Changes save automatically; click **Done** (or outside the popup) to close it.
 
 - **General**: the data folder the builder opens at startup on this PC, packet look (accent color with a sample of how headings will look, output file name pattern with {year}, {title}, {rooms}, {fy}, {building}), room photos (photos per page for new rooms, Position arrow step), and a Show tips switch for the blue how-to boxes (hover ⓘ tips always stay).
+- **Appearance**: the builder's own look on this PC: theme (system default, light or dark), theme color for buttons, the open tab and other highlights, and text size. The packet isn't changed; its accent color is under General.
 - **Templates**: edit a template directly, choose the default template, and delete templates.
 - **Saved files**: your saved files (BOM, line drawings, architectural drawings, product docs) kept in a **Saved Files** folder inside your data folder. Upload or delete them here; add them to a project from its Files tab.
 - **Backups**: how often each project saves a backup copy of its project file, and how many to keep.
@@ -111,12 +112,12 @@ Your **data** folder is never replaced. Close the builder (the black window) bef
 
 Updating from before v2.0.0: the first start moves your old **Projects** folder to **data** and your settings into `data\settings.json`, and removes the old "Start RFP Builder.bat" once "RFP Builder.bat" is there. Nothing else changes.
 
-**Light or dark mode:** use the ⋮ menu at the top right of the app (System, Light or Dark). The PDF is the same either way.
+**Light or dark mode:** choose it in ⚙️ Settings > Appearance (Use system default, Light or Dark). The PDF is the same either way.
 
 ## For development
 
 The code lives in a private GitHub repo. Next to the folders above it has:
 
 - **tests**: automated checks, run with `python -m pytest tests`. They use a made-up sample project, never real ones.
-- **build**: `make_python.py` (builds the python folder and leaves out libraries the builder never uses: pydeck, altair, pip), `make_zips.py` (builds both release zips and runs `privacy_scan.py` on them), and `requirements.txt` / `python-version.txt` (what goes in the python folder).
+- **build**: `make_python.py` (builds the python folder, leaves out libraries the builder never uses: pydeck, altair, pip, and precompiles it with Python 3.13 for a faster first start), `make_zips.py` (builds both release zips and runs `privacy_scan.py` on them), and `requirements.txt` / `python-version.txt` (what goes in the python folder).
 - **Setup.bat**: one-time setup on a Windows PC from a copy of the repo (downloads Python and the libraries into python\ and makes the data folder).

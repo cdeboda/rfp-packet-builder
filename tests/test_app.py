@@ -31,7 +31,7 @@ def test_settings_popup_sections_and_done(data_root):
     ok(at)
     sidebar_page(at, "Settings")
     assert at.session_state["settings_open"]
-    for sec in ("General", "Templates", "Saved files", "Backups", "About"):
+    for sec in ("General", "Appearance", "Templates", "Saved files", "Backups", "About"):
         at.radio(key="settings_section").set_value(sec).run()
         assert not at.exception, (sec, at.exception)
     assert any("RFP Builder" in m.value for m in at.markdown)
@@ -132,3 +132,34 @@ def test_review_flag_listed_on_build(data_root):
     at.session_state["main_tabs"] = "6 · Build"
     ok(at)
     assert any("Video" in b.label for b in at.button)
+
+
+def test_appearance_saves_for_this_pc(data_root):
+    import json
+    at = start_app(data_root)
+    sidebar_page(at, "Settings")
+    at.radio(key="settings_section").set_value("Appearance").run()
+    at.radio(key="cfg_theme").set_value("Dark").run()
+    at.radio(key="cfg_theme_color").set_value("Teal").run()
+    assert not at.exception
+    # a dev checkout has no python\\ or data\\ folder, so settings go to the (test) home folder
+    sett = json.loads((data_root.parent / "home" / ".rfp_packet_builder.json").read_text())
+    assert sett["theme"] == "dark" and sett["theme_color"] == "Teal"
+
+
+def test_quit_saves_the_last_edit_first(data_root, monkeypatch):
+    import quit_app
+    stopped = []
+    monkeypatch.setattr(quit_app, "_exit", lambda: stopped.append(True))
+    monkeypatch.setattr(quit_app, "_started", False)
+    at = start_app(data_root)
+    at.session_state["main_tabs"] = "1 · Project"
+    ok(at)
+    [t for t in at.text_input if t.label == "Organization"][0].input("Quit Test Org")
+    at.button(key="quit").click().run()
+    assert not at.exception
+    raw = yaml.safe_load((data_root / PROJECT / "project.yaml").read_text())
+    assert "Quit Test Org" in yaml.safe_dump(raw)
+    import time
+    time.sleep(2)
+    assert stopped

@@ -60,6 +60,11 @@ def main() -> int:
         if not (py / "python.exe").exists():
             print(f"No python.exe in {py}: run build/make_python.py first, or use --app-only.")
             return 1
+        here = str(py.resolve()).encode()  # .pyc files must not hold the build PC's folders
+        bad = [f for f in py.rglob("*.pyc") if here in f.read_bytes()]
+        if bad:
+            print(f"{len(bad)} .pyc files hold a build folder path (e.g. {bad[0]}): rebuild python\\.")
+            return 1
         full_zip = out / f"{NAME} v{version} (full).zip"
         with zipfile.ZipFile(full_zip, "w") as z:
             for name in (LAUNCHER, "README.md", "CHANGELOG.md"):
@@ -67,8 +72,8 @@ def main() -> int:
             for f, arc in app_files():
                 write(z, f, f"{NAME}/{arc}")
             z.writestr(f"{NAME}/data/", "")
-            for f in sorted(py.rglob("*")):
-                if f.is_file() and "__pycache__" not in f.parts:
+            for f in sorted(py.rglob("*")):  # with its precompiled .pyc files (make_python.py)
+                if f.is_file():
                     write(z, f, f"{NAME}/python/{f.relative_to(py).as_posix()}")
         made.append(full_zip)
 

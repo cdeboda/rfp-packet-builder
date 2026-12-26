@@ -21,7 +21,8 @@ import streamlit as st
 import yaml
 from PIL import Image, ImageOps
 
-from packet import assemble, defaults as D, docx_export, library, model, pages, preview
+import quit_app
+from packet import assemble, defaults as D, library, model, pages, preview
 
 try:  # iPhone HEIC photos, if pillow-heif is installed
     from pillow_heif import register_heif_opener
@@ -974,7 +975,10 @@ STICKY_JS = """
       // dimmed background behind the Defaults / Pick Lists / Settings card
       root.style.setProperty('--rfp-backdrop', lum > 128 ? '#C9CFD8' : '#05070A');
       // open tab fill = the theme's primary color (as config.toml), like a selected button
-      root.style.setProperty('--rfp-primary', lum > 128 ? '#1F3864' : '#8FB3E8');
+      const cs = getComputedStyle(root);  // Settings > Appearance sets these two
+      const pl = cs.getPropertyValue('--rfp-pri-light').trim() || '#1F3864';
+      const pd = cs.getPropertyValue('--rfp-pri-dark').trim() || '#8FB3E8';
+      root.style.setProperty('--rfp-primary', lum > 128 ? pl : pd);
       root.style.setProperty('--rfp-on-primary', lum > 128 ? '#FFFFFF' : '#0E1117');
       root.style.setProperty('--rfp-red', lum > 128 ? '#C62828' : '#FF8A80');
     }
@@ -1588,7 +1592,8 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
 
 # ------------------------------------------------------------------ Settings popup
 
-SETTINGS_SECTIONS = ["General", "Templates", "Saved files", "Backups", "About"]
+SETTINGS_SECTIONS = ["General", "Appearance", "Templates", "Saved files", "Backups", "About"]
+SETTINGS_DIVIDERS = ("Templates", "Backups", "About")  # a faint line above each
 SETTINGS_CSS = """<style>
 /* the left-hand section list looks like a menu, not a set of radio buttons */
 .st-key-settings_nav [data-testid="stRadio"] [role="radiogroup"] { gap: 0.15rem; flex-direction: column; }
@@ -1600,10 +1605,149 @@ SETTINGS_CSS = """<style>
 .st-key-settings_nav [data-testid="stRadio"] label:hover { background: rgba(128, 128, 128, 0.12); }
 .st-key-settings_nav [data-testid="stRadio"] label:has(input:checked) {
     background: rgba(128, 128, 128, 0.22); font-weight: 600; }
-.st-key-settings_nav [role="radiogroup"] > :last-child { margin-top: 1.1rem; }  /* About, set apart */
 .st-key-settings_nav { border-right: 1px solid rgba(128, 128, 128, 0.28); padding-right: 0.75rem;
     min-height: 100%; }
 </style>"""
+
+
+SETTINGS_CSS += "<style>" + "".join(
+    f'.st-key-settings_nav [role="radiogroup"] > :nth-child({SETTINGS_SECTIONS.index(n) + 1}) '
+    "{ margin-top: 0.9rem; position: relative; }"
+    f'.st-key-settings_nav [role="radiogroup"] > :nth-child({SETTINGS_SECTIONS.index(n) + 1})::before '
+    '{ content: ""; position: absolute; left: 0.75rem; right: 0.75rem; top: -0.5rem; '
+    "border-top: 1px solid rgba(128, 128, 128, 0.25); }"
+    for n in SETTINGS_DIVIDERS) + "</style>"
+
+# ---- Settings > Appearance: the app's own look on this PC (the packet's accent is under General)
+FONT_SIZES = {"Small": 14, "Default": 16, "Large": 18, "Extra large": 20}
+# (light mode shade, dark mode shade); Default is the builder's own navy
+THEME_COLORS = {
+    "Default": ("#1F3864", "#8FB3E8"),
+    "Blue": ("#1f6feb", "#4c8dff"),
+    "Teal": ("#0e7c86", "#2bb3bf"),
+    "Green": ("#1a7f37", "#3fb950"),
+    "Purple": ("#7c4dcc", "#a07cf0"),
+    "Orange": ("#c2560c", "#f0883e"),
+    "Gray": ("#57606a", "#9aa4ae"),
+}
+THEMES = {"Use system default": "system", "Light": "light", "Dark": "dark"}
+
+
+def apply_appearance() -> None:
+    """Theme, theme color and text size from settings.json. Streamlit picks up a theme change on the
+    next run, so if the browser isn't showing the chosen theme yet, rerun once. Going back to the
+    system default needs a page reload, because the browser keeps the last forced theme until then."""
+    from streamlit import config as st_config
+    if st.query_params.get("open") == "appearance":  # reopened after the reload below
+        del st.query_params["open"]
+        st.session_state.update(settings_open=True, settings_section="Appearance")
+    sett = load_settings()
+    want = sett.get("theme") or "system"
+    shades = THEME_COLORS.get(sett.get("theme_color") or "Default", THEME_COLORS["Default"])
+    size = FONT_SIZES.get(sett.get("font_size") or "Default", 16)
+    changed = False
+    if want in ("light", "dark"):
+        if st_config.get_option("theme.base") != want:
+            st_config.set_option("theme.base", want)
+            changed = True
+    elif st_config.get_option("theme.base") is not None:
+        st_config.set_option("theme.base", None)
+    # With "Use system default" the color is set per mode so the app still follows the computer;
+    # per-mode colors override theme.base, so a forced Light or Dark uses the plain one instead.
+    if want == "system":
+        wanted = {"theme.primaryColor": None, "theme.light.primaryColor": shades[0],
+                  "theme.dark.primaryColor": shades[1]}
+    else:
+        wanted = {"theme.primaryColor": shades[1] if want == "dark" else shades[0],
+                  "theme.light.primaryColor": None, "theme.dark.primaryColor": None}
+    for opt, val in wanted.items():
+        if st_config.get_option(opt) != val:
+            st_config.set_option(opt, val)
+            changed = True
+    # the open tab fill and other highlights in this app's own CSS follow the same color
+    css = f":root {{ --rfp-pri-light: {shades[0]}; --rfp-pri-dark: {shades[1]}; }}"
+    if size != 16:  # CSS, not theme.baseFontSize, which would stop "system" following the computer
+        css += f" html {{ font-size: {size}px !important; }}"
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    if st.session_state.pop("reload_for_theme", False):
+        st.query_params["open"] = "appearance"
+        st.html("<script>setTimeout(() => window.location.reload(), 150);</script>",
+                unsafe_allow_javascript=True)
+        st.stop()
+    shown = getattr(getattr(st.context, "theme", None), "type", None)
+    if ((changed or (want != "system" and shown and shown != want))
+            and not st.session_state.get("appearance_retry")):
+        st.session_state.appearance_retry = True
+        st.rerun()
+    st.session_state.appearance_retry = False
+
+
+def settings_appearance() -> None:
+    st.markdown("##### Appearance")
+    sett = load_settings()
+
+    def save(key: str, wkey: str, table: dict | None = None) -> None:
+        s = load_settings()
+        old = s.get("theme") or "system"
+        s[key] = table[st.session_state[wkey]] if table else st.session_state[wkey]
+        save_settings(s)
+        if key == "theme" and s[key] == "system" and old != "system":
+            st.session_state.reload_for_theme = True  # the page reloads once to follow the computer
+        st.session_state.settings_rerun_app = True  # redraw the page behind the popup
+
+    if "cfg_theme" not in st.session_state:
+        cur = sett.get("theme") or "system"
+        st.session_state.cfg_theme = next(k for k, v in THEMES.items() if v == cur)
+    with st.container(border=True):
+        st.radio("Theme", list(THEMES), key="cfg_theme", horizontal=True,
+                 on_change=save, args=("theme", "cfg_theme", THEMES),
+                 help="Use system default follows your computer's light or dark setting.")
+        if "cfg_theme_color" not in st.session_state:
+            st.session_state.cfg_theme_color = (sett.get("theme_color") if sett.get("theme_color")
+                                                in THEME_COLORS else "Default")
+        st.radio("Theme color", list(THEME_COLORS), key="cfg_theme_color", horizontal=True,
+                 on_change=save, args=("theme_color", "cfg_theme_color"),
+                 help="Buttons, the open tab, checkboxes and other highlights in the builder. "
+                      "The packet's own accent color is under General > Packet look.")
+        dark = getattr(getattr(st.context, "theme", None), "type", None) == "dark"
+        st.markdown("<style>" + "".join(  # a color dot in front of each choice
+            f".st-key-cfg_theme_color [role=radiogroup] > :nth-child({n}) "
+            "[data-testid=stMarkdownContainer] p::before"
+            '{content:"";display:inline-block;width:.75rem;height:.75rem;border-radius:50%;'
+            f"margin-right:.35rem;vertical-align:-.05rem;background:{v[1 if dark else 0]}}}"
+            for n, v in enumerate(THEME_COLORS.values(), 1)) + "</style>", unsafe_allow_html=True)
+        if "cfg_font_size" not in st.session_state:
+            st.session_state.cfg_font_size = (sett.get("font_size") if sett.get("font_size")
+                                              in FONT_SIZES else "Default")
+        st.select_slider("Text size", options=list(FONT_SIZES), key="cfg_font_size",
+                         on_change=save, args=("font_size", "cfg_font_size"),
+                         help="Makes all text and controls in the builder larger or smaller.")
+    st.caption("Saved for this PC in your data folder, so it carries over to updates. "
+               "The packet itself isn't changed.")
+
+
+def quit_if_asked() -> None:
+    """After Quit, the run has finished and saved everything: show a stopped page, then stop."""
+    if not st.session_state.get("quitting"):
+        return
+    st.html("""<script>
+const d = document;
+const s = d.createElement("style");  // hide Streamlit's "Connection error" box once the server is gone
+s.textContent = '[data-testid="stDialog"],[role="dialog"]{display:none!important}';
+d.head.appendChild(s);
+const o = d.createElement("div");
+o.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;"
+  + "justify-content:center;flex-direction:column;gap:.5rem;font-family:sans-serif;text-align:center;"
+  + "padding:2rem;background:" + getComputedStyle(d.body).backgroundColor + ";color:"
+  + getComputedStyle(d.body).color;
+o.innerHTML = "<h2 style='margin:0'>RFP Builder has stopped</h2>"
+  + "<p style='margin:0;opacity:.75'>You can close this tab. Your work is saved. "
+  + "To start again, open RFP Builder.bat.</p>";
+d.body.appendChild(o);
+try { window.top.close(); } catch (e) {}
+</script>""", unsafe_allow_javascript=True)
+    quit_app.stop_soon()
+    st.stop()
 
 
 def open_settings(section: str = "General") -> None:
@@ -1689,6 +1833,8 @@ def settings_dialog() -> None:
     with main:
         if section == "About":
             settings_about()
+        elif section == "Appearance":
+            settings_appearance()
         else:
             render_library(LIB, root, "settings", section)
             save_library_if_changed()
@@ -1699,13 +1845,30 @@ def settings_dialog() -> None:
         st.rerun()
     c2.caption("Changes save automatically.")
     if st.session_state.pop("settings_rerun_app", False):  # e.g. a template was opened to edit
-        st.rerun()
+        st.rerun(scope="app")
 
 # ------------------------------------------------------------------ sidebar
 
+apply_appearance()
 settings = load_settings()
 with st.sidebar:
-    st.title("📄 RFP Builder")
+    st.markdown(
+        "<style>.st-key-sb_title { flex-wrap: nowrap; align-items: center; }"
+        ".st-key-sb_title h1 { padding: 0; white-space: nowrap; }"
+        ".st-key-sb_title [data-testid='stButton'] button { min-height: 0; padding: .15rem .3rem; }"
+        ".st-key-sb_title [data-testid='stButton'] button span { font-size: 1.35rem; }"
+        ".st-key-sb_title .st-key-quit_wrap button { opacity: .65; }"
+        ".st-key-sb_title .st-key-quit_wrap button:hover { opacity: 1; }</style>",
+        unsafe_allow_html=True)
+    with st.container(key="sb_title", horizontal=True, gap="small", wrap=False,
+                      vertical_alignment="center"):
+        st.title("📄 RFP Builder", width="stretch")
+        st.button(":material/settings:", key="open_settings", type="tertiary", help="Settings",
+                  on_click=open_settings)
+        with st.container(key="quit_wrap", width="content"):
+            st.button(":material/power_settings_new:", key="quit", type="tertiary",
+                      help="Quit: stop the builder and close its window. Your work is saved.",
+                      on_click=lambda: st.session_state.__setitem__("quitting", True))
     _ver, _built = app_version()
     if _ver:  # small grey link under the title; opens Settings on About
         st.markdown("<style>.st-key-sidebar_version { margin-top: -1rem; }"
@@ -1883,9 +2046,6 @@ with st.sidebar:
     st.button("📋 Pick Lists", width="stretch", on_click=open_page, args=("picklists",),
               type="primary" if st.session_state.get("page") == "picklists" else "secondary",
               help="The items behind 'Add from your list' in projects")
-    st.button("⚙️ Settings", width="stretch", on_click=open_settings,
-              type="primary" if st.session_state.get("settings_open") else "secondary",
-              help="Data folder, packet look, templates, saved files, backups and About")
 
 def save_library_if_changed() -> None:
     dump = yaml.safe_dump(LIB, sort_keys=False)
@@ -1905,6 +2065,7 @@ if "toast" in st.session_state:
 if st.session_state.get("page") in ("defaults", "picklists"):
     render_library(LIB, root, st.session_state.page)
     save_library_if_changed()
+    quit_if_asked()
     st.stop()
 
 if not st.session_state.get("folder"):
@@ -1914,6 +2075,7 @@ if not st.session_state.get("folder"):
     st.write("Create a new project in the sidebar, or open an existing one. "
              "Tip: start from a template or copy your last similar project so you "
              "only change what's different.")
+    quit_if_asked()
     st.stop()
 
 folder = Path(st.session_state.folder)
@@ -2725,6 +2887,7 @@ if tabs[5].open:  # only the open tab is drawn (faster)
                     try:
                         if assemble.in_use(out):
                             raise PermissionError
+                        from packet import docx_export  # only when needed, for a faster start
                         docx_export.export(data, out)
                     except PermissionError:
                         st.error(assemble.IN_USE_MSG.format(name=out.name))
@@ -2905,3 +3068,4 @@ dump = yaml.safe_dump(data, sort_keys=False)
 if dump != st.session_state.get("saved"):
     model.save(folder, data)
     st.session_state.saved = dump
+quit_if_asked()

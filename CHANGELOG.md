@@ -3,11 +3,15 @@
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
 ## Unreleased
-- **New:** Settings opens as a popup with a menu on the left: General, Templates, Saved files, Backups and About.
+- **New:** Settings opens as a popup with a menu on the left: General, Appearance, Templates, Saved files, Backups and About, with faint lines between the groups.
+- **New:** Settings is now a ⚙️ cog beside the sidebar title.
+- **New:** A ⏻ Quit button beside the cog stops the builder and closes its window (and the tab, when the browser allows it), after saving your work.
+- **New:** Settings > Appearance: theme (system default, light or dark), theme color and text size for the builder on this PC. It replaces the theme choice in the ⋮ menu.
 - **New:** About shows the version and build date, what's new, where your files are, library versions, and the full changelog and README.
 - **New:** The version under the sidebar title is now a small link that opens About.
 - **New:** Packet look shows a sample heading in the accent color that updates as you pick.
 - Settings > Files is now called Saved files, and project backups have their own section.
+- Faster start: the browser opens once the builder is ready (no more "can't connect" page), the full download includes Python's ready-to-run files so the first start doesn't have to make them, and the PDF and Word libraries load only when needed.
 - Setup.bat installs the same exact library versions as the full zip.
 
 ## v2.0.0 (2026-12-26)

@@ -1,17 +1,22 @@
 [server]
 maxUploadSize = 500
-headless = false
+# The launcher opens the browser once the app is ready (open_browser.py).
+headless = true
 showEmailPrompt = false
 port = 8501
 address = "localhost"
+# The code never changes while the builder runs, so don't watch it (a faster start).
+fileWatcherType = "none"
+runOnSave = false
 
 [browser]
 gatherUsageStats = false
 
 [client]
-toolbarMode = "viewer"
+# The theme is chosen in Settings > Appearance, so the ⋮ menu isn't needed.
+toolbarMode = "minimal"
 
-# Light and dark themes: the ⋮ menu (top right) lets you switch between them.
+# Starting colors; Settings > Appearance changes them while the builder runs.
 [theme.light]
 primaryColor = "#1F3864"
 

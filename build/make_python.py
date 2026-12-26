@@ -40,6 +40,23 @@ def prune(out: Path) -> None:
         exe.unlink()
 
 
+def precompile(out: Path) -> None:
+    """Ship ready-to-run .pyc files so the first start doesn't compile every library (v2.1.0).
+
+    Hash-based and unchecked: zip and OneDrive can change file times, which would make
+    time-checked .pyc files look stale. The build folder is stripped from the paths stored in
+    them, so no build PC's folder names end up in the zip."""
+    import compileall
+    import py_compile
+    if sys.version_info[:2] != (3, 13):
+        sys.exit("Precompiling needs Python 3.13 (the bundled version): run this with Python 3.13.")
+    ok = compileall.compile_dir(
+        str(out / "Lib"), quiet=1, stripdir=str(out), workers=0,
+        invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+    if not ok:
+        print("Note: some files didn't compile (normal for a few test and template files).")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(REPO / "python"), help="where to put the python folder")
@@ -69,6 +86,7 @@ def main() -> None:
     prune(out)
     for cache in out.rglob("__pycache__"):
         shutil.rmtree(cache, ignore_errors=True)
+    precompile(out)
     print(f"Done: {out}")
 
 
