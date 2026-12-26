@@ -214,3 +214,47 @@ def test_project_actions_menu(data_root):
     labels = [b.label for b in at.button]
     for word in ("Move project", "Save template", "Open project folder"):
         assert any(word in x for x in labels), word
+
+
+def _read_only(folder):  # what OneDrive does to folders
+    for p in [*folder.rglob("*"), folder]:
+        if p.is_dir():
+            p.chmod(0o555)
+
+
+def test_delete_template_removes_read_only_folder(data_root):
+    folder = data_root / "Templates" / "Conference Room"
+    _read_only(folder)
+    at = start_app(data_root)
+    sidebar_page(at, "Settings")
+    at.radio(key="settings_section").set_value("Templates").run()
+    at.selectbox(key="tpl_victim").select("Conference Room").run()
+    [b for b in at.button if b.label == "Delete template"][0].click().run()
+    [b for b in at.button if b.label == "Yes, delete"][0].click().run()
+    assert not at.exception
+    assert not folder.exists()
+    assert (data_root / "Templates" / "Hyflex Classroom" / "project.yaml").exists()
+
+
+def test_start_clears_only_empty_template_folders(data_root):
+    empty = data_root / "Templates" / "Deleted One"
+    (empty / "files" / "bom").mkdir(parents=True)
+    _read_only(empty)
+    kept = data_root / "Templates" / "Has A File"
+    (kept / "files").mkdir(parents=True)
+    (kept / "files" / "note.txt").write_text("keep me")
+    start_app(data_root)
+    assert not empty.exists()
+    assert (kept / "files" / "note.txt").exists()
+    assert (data_root / "Templates" / "Hyflex Classroom" / "project.yaml").exists()
+
+
+def test_replace_template_in_read_only_folder(data_root):
+    folder = data_root / "Templates" / "Conference Room"
+    _read_only(folder)
+    at = start_app(data_root)
+    at.text_input(key="tpl_name").set_value("Conference Room").run()
+    at.checkbox(key="tpl_replace").check().run()
+    [b for b in at.button if b.label == "Save template"][0].click().run()
+    assert not at.exception
+    assert "Example" in (folder / "project.yaml").read_text(encoding="utf-8")

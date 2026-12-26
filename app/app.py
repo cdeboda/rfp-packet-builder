@@ -11,9 +11,11 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -161,6 +163,40 @@ def list_templates(root: Path) -> list[Path]:
     if not tdir.is_dir():
         return []
     return sorted(p for p in tdir.iterdir() if (p / model.PROJECT_FILE).exists())
+
+
+def remove_folder(folder: Path) -> bool:
+    """Delete a folder and everything in it; False if any of its files are still there.
+    OneDrive marks folders read-only, which stops Windows deleting them, so that is cleared
+    first. A folder in use for a moment (e.g. syncing) is tried again."""
+    def unlock(fn, path, _err):
+        os.chmod(path, stat.S_IWRITE)
+        fn(path)
+
+    for wait in (0, .3, .6, 1):
+        time.sleep(wait)
+        try:
+            shutil.rmtree(folder, onexc=unlock)
+        except OSError:
+            pass
+        if not folder.exists():
+            return True
+    return not any(not p.is_dir() for p in folder.rglob("*"))
+
+
+def clear_empty_templates(root: Path) -> None:
+    """Remove folders left behind by deleted templates: only ones with no files in them."""
+    tdir = templates_dir(root)
+    for p in list(tdir.iterdir()) if tdir.is_dir() else []:
+        try:
+            inside = list(p.rglob("*")) if p.is_dir() else [p]
+            if any(not q.is_dir() for q in inside):
+                continue
+            for d in sorted(inside, key=lambda q: len(q.parts), reverse=True) + [p]:
+                os.chmod(d, stat.S_IWRITE)
+                d.rmdir()  # never deletes a file: it fails if the folder isn't empty
+        except OSError:
+            pass  # still in use: tried again at the next start
 
 
 def ensure_templates(root: Path) -> None:
@@ -865,6 +901,8 @@ def render_templates(lib: dict, root: Path) -> None:
     st.caption(f"Templates are saved in `{templates_dir(root)}`. Save a new one from an open "
                "project with **Project actions > 💾 Save as template** in the sidebar. The default is chosen "
                "automatically under New project > Start from.")
+    if st.session_state.get("tpl_left"):
+        st.warning(st.session_state.pop("tpl_left"))
     if not tpls:
         st.info("No templates yet. New projects start from Blank.")
         return
@@ -909,13 +947,18 @@ def render_templates(lib: dict, root: Path) -> None:
                 a, b, _ = st.columns([2, 1, 3])
 
                 def do_delete(name=victim):
-                    shutil.rmtree(templates_dir(root) / name, ignore_errors=True)
-                    if lib.get("default_template") == name:
+                    folder = templates_dir(root) / name
+                    if remove_folder(folder):
+                        st.session_state.toast = f"Deleted template '{name}'."
+                    else:
+                        st.session_state.tpl_left = (
+                            f"Some files of the template '{name}' couldn't be deleted; one may be open "
+                            f"in another program. Close it, then delete the folder `{folder}`.")
+                    if lib.get("default_template") == name and not (folder / model.PROJECT_FILE).exists():
                         lib["default_template"] = ""
                     st.session_state.tpl_confirm = None
                     st.session_state.tpl_victim = None
                     st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
-                    st.session_state.toast = f"Deleted template '{name}'."
 
                 a.button("Yes, delete", type="primary", on_click=do_delete)
                 b.button("Cancel", on_click=lambda: st.session_state.__setitem__("tpl_confirm", None))
@@ -1919,6 +1962,7 @@ with st.sidebar:
     if st.session_state.get("lib_root") != str(root):
         if root.is_dir():
             ensure_templates(root)
+            clear_empty_templates(root)
         st.session_state.lib = library.load(root, templates_dir(root))
         st.session_state.lib.setdefault("default_template", "")
         st.session_state.lib_root = str(root)
@@ -2050,17 +2094,19 @@ with st.sidebar:
                                  "project does. The year and file name are never saved.", disabled=not tname.strip() or (tdir.exists() and not replace)):
                         blank = library.apply_to_new_project(model.new_project(), LIB)
                         tdata = model.make_template(st.session_state.data, include, blank)
-                        if tdir.exists():
-                            shutil.rmtree(tdir)
-                        model.create(tdir, tdata)
-                        for rel in model.template_file_paths(tdata):
-                            srcf = Path(current) / rel
-                            if srcf.exists():
-                                (tdir / rel).parent.mkdir(parents=True, exist_ok=True)
-                                shutil.copy2(srcf, tdir / rel)
-                        st.session_state.close_menus = True
-                        st.session_state.toast = f"Saved template '{tdir.name}'. Use it from New project."
-                        st.rerun()
+                        if tdir.exists() and not remove_folder(tdir):
+                            st.error("The old template couldn't be replaced; one of its files may be open "
+                                     "in another program. Close it and try again.")
+                        else:
+                            model.create(tdir, tdata)
+                            for rel in model.template_file_paths(tdata):
+                                srcf = Path(current) / rel
+                                if srcf.exists():
+                                    (tdir / rel).parent.mkdir(parents=True, exist_ok=True)
+                                    shutil.copy2(srcf, tdir / rel)
+                            st.session_state.close_menus = True
+                            st.session_state.toast = f"Saved template '{tdir.name}'. Use it from New project."
+                            st.rerun()
             if st.button("📂 Open project folder", width="stretch", help=f"`{current}`"):
                 open_in_explorer(Path(current))
         last_saved(Path(current))

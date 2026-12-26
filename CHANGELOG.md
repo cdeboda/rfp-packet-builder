@@ -2,6 +2,10 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- Deleting a template also removes its folder (OneDrive's read-only mark stopped this), empty ones left from before are cleared at the next start, and you're told if a file couldn't be deleted.
+- Save as template with **Replace it?** no longer stops with an error after removing the old template.
+
 ## v2.1.2 (2026-12-26)
 - Links to the place a note mentions: Defaults > Timeline (timeline note), Settings > Packet (output file name) and Pick Lists > Buildings (Buildings).
 - Settings > General is split in two: **General** (data folder, tips) and **Packet** (packet look, room photos).
