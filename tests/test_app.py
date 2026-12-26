@@ -51,18 +51,25 @@ def test_version_link_opens_about(data_root):
 
 def test_links_open_the_place_they_name(data_root):
     at = start_app(data_root)
-    at.button(key="golink.dates").click().run()
-    assert not at.exception
-    assert at.session_state["main_tabs"] == "2 · Timeline"
+    at.session_state["main_tabs"] = "2 · Timeline"
+    ok(at)
     at.button(key="golink.tl_note").click().run()
     assert not at.exception
     assert (at.session_state["page"], at.session_state["defaults_tab"]) == ("defaults", "Timeline")
     [b for b in at.button if "Back to project" in b.label][0].click().run()
     assert at.session_state["main_tabs"] == "2 · Timeline"
-    at.button(key="golink.tpl_default").click().run()
+    at.session_state["main_tabs"] = "1 · Project"
+    ok(at)
+    at.button(key="golink.buildings").click().run()
+    assert not at.exception
+    assert (at.session_state["page"], at.session_state["pl_tabs"]) == ("picklists", "Buildings")
+    [b for b in at.button if "Back to project" in b.label][0].click().run()
+    at.session_state["main_tabs"] = "6 · Build"
+    ok(at)
+    at.button(key="golink.pattern").click().run()
     assert not at.exception
     assert at.session_state["settings_open"]
-    assert at.session_state["settings_section"] == "Templates"
+    assert at.session_state["settings_section"] == "Packet"
 
 
 def test_pick_list_buildings_short_names(data_root):

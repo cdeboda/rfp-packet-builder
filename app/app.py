@@ -586,7 +586,7 @@ def go_tab(label: str) -> None:
     st.session_state.scroll_top = True
 
 
-def link_line(key: str, before: str, link: str, after: str = "", **kw) -> None:
+def link_line(key: str, before: str, link: str, **kw) -> None:
     """A caption where only the place it names (link) is a link; kw goes to the button."""
     st.html("""<style>
 [class*="st-key-lnk_"] { gap: 0 !important; }
@@ -597,8 +597,6 @@ def link_line(key: str, before: str, link: str, after: str = "", **kw) -> None:
     with st.container(key=f"lnk_{key}", horizontal=True, gap=None, vertical_alignment="center"):
         st.caption(before, width="content")
         st.button(link, key=f"golink.{key}", type="tertiary", **kw)
-        if after:
-            st.caption(after, width="content")
 
 
 def nav(i: int) -> None:
@@ -1974,13 +1972,8 @@ with st.sidebar:
         dflt = f"Template: {LIB.get('default_template')}"
         src_label = st.selectbox("Start from", labels,
                                  index=labels.index(dflt) if dflt in labels else 0,
-                                 help="Your default template is chosen here automatically.")
-
-        def to_templates():
-            open_settings("Templates")
-            st.session_state.close_menus = True
-
-        link_line("tpl_default", "Set the default in", "⚙️ Settings > Templates", on_click=to_templates)
+                                 help="Your default template is chosen here automatically "
+                                      "(set it in Settings > Templates).")
         keep = st.checkbox("Also copy attached files and rooms", value=False,
                            help="Usually off: a new project has its own BOM, drawings and photos.",
                            disabled=sources[src_label] is None or sources[src_label] in templates)
@@ -2072,9 +2065,11 @@ with st.sidebar:
                 open_in_explorer(Path(current))
         last_saved(Path(current))
 
-    def open_page(name: str, tab: str = "Project") -> None:
-        if st.session_state.get("page") != "defaults":
-            st.session_state.defaults_tab = tab  # the tab Defaults opens on
+    def open_page(name: str, tab: str | None = None) -> None:
+        if name == "picklists" and tab:
+            st.session_state.pl_tabs = tab  # the list Pick Lists opens on
+        elif name == "defaults" and st.session_state.get("page") != "defaults":
+            st.session_state.defaults_tab = tab or "Project"  # the tab Defaults opens on
         if st.session_state.get("page") not in ("defaults", "picklists"):
             st.session_state.return_tab = st.session_state.get("main_tabs")
         st.session_state.page = name
@@ -2350,8 +2345,9 @@ if tabs[0].open:  # only the open tab is drawn (faster)
                     placeholder="Pick from your list or type a building and press Enter",
                     help="Printed on the cover, in the page headers and on each room page. With more "
                          "than one, each room picks its building on the Rooms tab (rooms start in the "
-                         "first one). Keep the list, with short names for the page headers, in "
-                         "📋 Pick Lists > Buildings.") if b.strip()]
+                         "first one).") if b.strip()]
+                link_line("buildings", "Keep the list, with short names for the page headers, in",
+                          "📋 Pick Lists > Buildings", on_click=open_page, args=("picklists", "Buildings"))
                 model.sync_building_short(data, LIB.get("building_short", {}))
             with dsec("Cover Page", key="p.cover"):
                 restore_row("cover", "the organization and cover title line")
@@ -2363,8 +2359,7 @@ if tabs[0].open:  # only the open tab is drawn (faster)
                           placeholder=model.SETTINGS["cover_line"],
                           help="Leave blank to use the default from 📝 Defaults > Project.")
             with dsec("Key Dates", key="p.dates"):
-                link_line("dates", "These are the same dates as on the", "Timeline tab",
-                          "; changing one changes both.", on_click=go_tab, args=(TAB_LABELS[1],))
+                st.caption("These are the same dates as on the Timeline tab; changing one changes both.")
                 dc = st.columns(4)
                 mq, mi_, mh = (model.milestone(data, k) for k in ("quote", "install", "handover"))
                 if mq:
@@ -2923,8 +2918,9 @@ if tabs[5].open:  # only the open tab is drawn (faster)
                     st.success("Everything looks complete.")
             with dsec("Output", key="b.output"):
                 field(P, "output_name", "Output file name (leave blank for the default)", "p.out",
-                      placeholder=model.default_output_name(data),
-                      help="The default comes from the file name pattern in ⚙️ Settings > Packet.")
+                      placeholder=model.default_output_name(data))
+                link_line("pattern", "The default comes from the file name pattern in",
+                          "⚙️ Settings > Packet", on_click=open_settings, args=("Packet",))
                 st.caption(f"Saves to `{folder / 'output' / model.output_name(data)}`")
                 ok_ = "build_open_pdf"
                 if ok_ not in st.session_state:
