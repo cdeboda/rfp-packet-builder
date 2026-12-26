@@ -56,4 +56,4 @@ def test_version_shows_in_sidebar(tmp_path, monkeypatch):
     (tmp_path / "home").mkdir()
     at = run(builder(tmp_path))
     version = (APP / "VERSION.txt").read_text().split()[0]
-    assert at.button(key="version_about").label == f"Version {version}"  # a link that opens About
+    assert at.button(key="version_about").label == f"RFP Builder v{version}"  # a link that opens About

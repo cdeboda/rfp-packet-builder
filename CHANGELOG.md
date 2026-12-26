@@ -2,6 +2,9 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- Quit and the version moved from beside the title to the bottom of the sidebar.
+
 ## v2.1.0 (2026-12-26)
 - **New:** Settings opens as a popup with a menu on the left: General, Templates, Saved files, Appearance, Backups and About, with faint lines between the groups.
 - **New:** Settings is now a ⚙️ cog beside the sidebar title.

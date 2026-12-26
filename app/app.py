@@ -1860,36 +1860,20 @@ if "reopen" in st.query_params:  # the project that was open before Appearance r
         st.session_state.page = "project"
 settings = load_settings()
 with st.sidebar:
-    st.markdown(  # title, cog and quit on one line at every text size (sizes in px, the title
-        # shrinks with the room left beside the two icons)
+    st.markdown(  # title and cog on one line at every text size (sizes in px, the title
+        # shrinks with the room left beside the icon)
         "<style>.st-key-sb_title { flex-wrap: nowrap; align-items: center; gap: 6px;"
         " container-type: inline-size; }"
         ".st-key-sb_title h1 { padding: 0; white-space: nowrap;"
-        " font-size: min(28px, calc((100cqi - 84px) / 6.6)) !important; }"
+        " font-size: min(28px, calc((100cqi - 45px) / 6.6)) !important; }"
         ".st-key-sb_title [data-testid='stButton'] button { min-height: 0; padding: 3px 5px; }"
-        ".st-key-sb_title [data-testid='stButton'] button span { font-size: 22px; }"
-        ".st-key-sb_title .st-key-quit_wrap button { opacity: .65; }"
-        ".st-key-sb_title .st-key-quit_wrap button:hover { opacity: 1; }</style>",
+        ".st-key-sb_title [data-testid='stButton'] button span { font-size: 22px; }</style>",
         unsafe_allow_html=True)
     with st.container(key="sb_title", horizontal=True, gap="small", wrap=False,
                       vertical_alignment="center"):
         st.title("📄 RFP Builder", width="stretch")
         st.button(":material/settings:", key="open_settings", type="tertiary", help="Settings",
                   on_click=open_settings)
-        with st.container(key="quit_wrap", width="content"):
-            st.button(":material/power_settings_new:", key="quit", type="tertiary",
-                      help="Quit: stop the builder and close its window. Your work is saved.",
-                      on_click=lambda: st.session_state.__setitem__("quitting", True))
-    _ver, _built = app_version()
-    if _ver:  # small grey link under the title; opens Settings on About
-        st.markdown("<style>.st-key-sidebar_version { margin-top: -1rem; }"
-                    ".st-key-sidebar_version button { min-height: 0; padding: 0; opacity: 0.6; }"
-                    ".st-key-sidebar_version button p { font-size: 0.8rem; text-decoration: underline; }"
-                    ".st-key-sidebar_version button:hover { opacity: 0.95; }</style>",
-                    unsafe_allow_html=True)
-        with st.container(key="sidebar_version"):
-            st.button(f"Version {_ver}", type="tertiary", key="version_about",
-                      help="About this version", on_click=open_settings, args=("About",))
     if "root_input" not in st.session_state:  # startup folder comes from Settings
         saved_root = settings.get("root")
         if saved_root and stored_folder(saved_root) != saved_root:  # older full path inside
@@ -2057,6 +2041,29 @@ with st.sidebar:
     st.button("📋 Pick Lists", width="stretch", on_click=open_page, args=("picklists",),
               type="primary" if st.session_state.get("page") == "picklists" else "secondary",
               help="The items behind 'Add from your list' in projects")
+
+    # Footer at the bottom of the sidebar (or right after the rest when the sidebar scrolls)
+    st.markdown("""<style>
+[data-testid="stSidebarContent"] { display: flex; flex-direction: column; }
+[data-testid="stSidebarUserContent"] { flex: 1 0 auto; display: flex; flex-direction: column;
+    padding-bottom: 1rem !important; }
+[data-testid="stSidebarUserContent"] > div { flex: 1 0 auto; display: flex; flex-direction: column; }
+[data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] { flex: 1 0 auto; }
+[data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-sb_footer),
+[data-testid="stSidebar"] .st-key-sb_footer { margin-top: auto; }
+.st-key-sb_footer { border-top: 1px solid rgba(128, 128, 128, .25); padding-top: .6rem; gap: .2rem; }
+.st-key-sb_footer button { min-height: 0; padding: 0; opacity: .55; }
+.st-key-sb_footer button p, .st-key-sb_footer button span { font-size: .75rem; }
+.st-key-sb_footer button:hover { opacity: .9; }
+</style>""", unsafe_allow_html=True)
+    with st.container(key="sb_footer"):
+        _ver, _built = app_version()
+        if _ver:  # opens Settings on About
+            st.button(f"RFP Builder v{_ver}", type="tertiary", key="version_about",
+                      help="About this version", on_click=open_settings, args=("About",))
+        st.button("Quit", icon=":material/power_settings_new:", key="quit", type="tertiary",
+                  help="Stop the builder and close its window. Your work is saved.",
+                  on_click=lambda: st.session_state.__setitem__("quitting", True))
 
 def save_library_if_changed() -> None:
     dump = yaml.safe_dump(LIB, sort_keys=False)

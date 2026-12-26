@@ -2,7 +2,7 @@
 
 Builds the AV contractor RFP/RFQ packet as one PDF. Nothing to install: Python is included in this folder.
 
-See **CHANGELOG.md** for what's new in each update. The version you have is under the title at the top of the sidebar (click it for ⚙️ Settings > About) and in `app\VERSION.txt`.
+See **CHANGELOG.md** for what's new in each update. The version you have is at the bottom of the sidebar (click it for ⚙️ Settings > About) and in `app\VERSION.txt`.
 
 ## What's in the folder
 
@@ -16,7 +16,7 @@ See **CHANGELOG.md** for what's new in each update. The version you have is unde
 
 1. Put this whole **RFP Builder** folder wherever you like: your PC, a USB stick, a network drive or OneDrive.
 2. Double-click **RFP Builder.bat**. A small black window opens, and your browser opens on the form as soon as it's ready (usually a few seconds).
-3. Keep the black window open while you work. When you're done, click the **⏻ Quit** button beside the sidebar title (your work is saved first; the window closes, and so does the tab when the browser allows it), or just close the black window.
+3. Keep the black window open while you work. When you're done, click the **⏻ Quit** button at the bottom of the sidebar (your work is saved first; the window closes, and so does the tab when the browser allows it), or just close the black window.
 
 If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. This only happens for files downloaded from the internet. To avoid it, right-click the downloaded zip, choose **Properties**, tick **Unblock**, and then unzip.
 
