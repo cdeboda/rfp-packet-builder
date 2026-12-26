@@ -24,17 +24,17 @@ Everything runs on the PC you're using. Nothing is uploaded anywhere.
 
 ## Where projects are saved
 
-Projects go in the **data** folder inside this folder, so they travel with it. You can switch folders for the current session at the top of the sidebar. To change the folder used at startup on a PC, set it in **⚙️ Settings > General**. A folder inside the builder's own folder is saved as a relative location (e.g. `data`), so it keeps working when the whole builder folder is moved or copied to another PC; folders elsewhere (e.g. a network share) are saved in full. In either box you can type a relative location yourself: `data`, `data\FY28`, or `..\Shared Projects` (a folder next to the builder folder).
+Projects go in the **data** folder inside this folder, so they travel with it. To change the folder used at startup on a PC, set **Default data folder** in **⚙️ Settings > General**. To switch folders just until you close the builder, use **Folder in use now** there. A folder inside the builder's own folder is saved as a relative location (e.g. `data`), so it keeps working when the whole builder folder is moved or copied to another PC; folders elsewhere (e.g. a network share) are saved in full. In either box you can type a relative location yourself: `data`, `data\FY28`, or `..\Shared Projects` (a folder next to the builder folder).
 
 Tip: if you keep the builder on OneDrive, set the OneDrive folder to "Always keep on this device" so the files are actually there when the builder starts.
 
 ## Making a packet
 
-1. **New project** (sidebar). Give it a folder name. Under **Start from**, pick:
+1. **New project**: click **+** beside **Open a project** in the sidebar. Give it a folder name. Under **Start from**, pick:
    - **Template: ...**: any template in the **Templates** folder inside your data folder. A new data folder starts with two examples (Hyflex Classroom and Conference Room); delete them whenever you like. Your default template is picked automatically (set it in ⚙️ Settings > Templates).
    - **Copy of: ...**: any packet you've made with the tool
    - **Blank**: the standard timeline and notes only
-   - Your own templates: open a project and use **💾 Save as template** in the sidebar. Tick what to save: by default the wording (cover, submission details, timeline, requirements, furniture, OFE, deinstallation, deliverables, notes); optionally timeline dates, rooms and room data (no photos), product documentation files, and BOM/drawing files. It goes into a **Templates** folder inside your data folder. Delete templates or choose the default in ⚙️ Settings > Templates.
+   - Your own templates: open a project and use **Project actions > 💾 Save as template** in the sidebar. Tick what to save: by default the wording (cover, submission details, timeline, requirements, furniture, OFE, deinstallation, deliverables, notes); optionally timeline dates, rooms and room data (no photos), product documentation files, and BOM/drawing files. It goes into a **Templates** folder inside your data folder. Delete templates or choose the default in ⚙️ Settings > Templates.
    - To change a template, use **✏️ Edit template** in ⚙️ Settings > Templates. It opens in the normal tabs with an "Editing template" banner, and changes save straight into the template. Building, Move to FY and Save as template are off while editing; click **Done editing** when finished. Projects already made from the template are not affected.
    - Accidentally cleared something? each section on the Project, Timeline and Details tabs has a small **↩️** button at its right that puts that section back the way a template has it (the default template is preselected; you confirm first). Timeline dates are kept, and a backup of the project is saved first.
 2. Work through the tabs:
@@ -47,7 +47,7 @@ Tip: if you keep the builder on OneDrive, set the OneDrive folder to "Always kee
    Use **Next** and **Back** at the bottom of each tab to move through them in order.
 3. Everything saves automatically as you type.
 
-**Fiscal-year folders:** when creating a project, pick or type a **Fiscal year folder** (e.g. FY28) to save it as data > FY28 > project. To file an existing project, open it and use **📁 Move to FY** in the sidebar (or drag its folder into the FY folder while it isn't open in the builder). Projects not in an FY folder still work.
+**Fiscal-year folders:** when creating a project, pick or type a **Fiscal year folder** (e.g. FY28) to save it as data > FY28 > project. To file an existing project, open it and use **Project actions > 📁 Move to FY** in the sidebar (or drag its folder into the FY folder while it isn't open in the builder). Projects not in an FY folder still work.
 
 ## Defaults, Pick Lists and Settings
 
@@ -67,12 +67,12 @@ Defaults and Pick Lists are buttons at the bottom of the sidebar and open as pag
 
 **⚙️ Settings**: how the builder works, in a popup with a menu on the left (General; Templates and Saved files; Appearance and Backups; About). Changes save automatically; click **Done** (or outside the popup) to close it.
 
-- **General**: the data folder the builder opens at startup on this PC, packet look (accent color with a sample of how headings will look, output file name pattern with {year}, {title}, {rooms}, {fy}, {building}), room photos (photos per page for new rooms, Position arrow step), and a Show tips switch for the blue how-to boxes (hover ⓘ tips always stay).
+- **General**: the data folder the builder opens at startup on this PC and the folder in use now, packet look (accent color with a sample of how headings will look, output file name pattern with {year}, {title}, {rooms}, {fy}, {building}), room photos (photos per page for new rooms, Position arrow step), and a Show tips switch for the blue how-to boxes (hover ⓘ tips always stay).
 - **Appearance**: the builder's own look on this PC: theme (system default, light or dark), theme color for buttons, the open tab and other highlights, and text size. The packet isn't changed; its accent color is under General.
 - **Templates**: edit a template directly, choose the default template, and delete templates.
 - **Saved files**: your saved files (BOM, line drawings, architectural drawings, product docs) kept in a **Saved Files** folder inside your data folder. Upload or delete them here; add them to a project from its Files tab.
 - **Backups**: how often each project saves a backup copy of its project file, and how many to keep.
-- **About**: the version and build date, what's new in this version, where your data and the app are, the library versions, and the full changelog and README. The small **Version** link under the sidebar title opens it too.
+- **About**: the version and build date, what's new in this version, where your data and the app are, the library versions, and the full changelog and README. The small version link at the bottom of the sidebar opens it too.
 
 Pick lists and wording are saved as `library.yaml` in your data folder, so it travels with your projects. Pick lists show up in every project right away. Default wording only applies to new Blank projects, so changing it never rewrites a packet you've already made. To pull new defaults into an existing project, use a section's **↩️** button and pick **📝 Defaults** (available for cover wording, contact details, timeline phases, Control, deliverables and notes; timeline dates are kept).
 

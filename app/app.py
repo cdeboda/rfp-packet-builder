@@ -524,7 +524,7 @@ def rename_file(lst: list, i: int, field_name: str | None, exists: bool) -> None
 
 @st.fragment(run_every=10)
 def last_saved(folder: Path) -> None:
-    """'Last saved 11:52 AM (3 minutes ago)', refreshed every few seconds."""
+    """'Saved 11:52 AM (3 minutes ago)', refreshed every few seconds."""
     import datetime as _dt
     f = folder / model.PROJECT_FILE
     if not f.exists():
@@ -544,7 +544,7 @@ def last_saved(folder: Path) -> None:
     else:
         d = mins // (60 * 24)
         ago = f"{d} day{'s' if d != 1 else ''} ago"
-    st.caption(f"💾 Last saved {when} ({ago})")
+    st.caption(f"Saved {when} ({ago})")
 
 
 def move_selected(items: list, sel: list, delta: int) -> tuple[list, list]:
@@ -850,7 +850,7 @@ def render_templates(lib: dict, root: Path) -> None:
     """Settings > Templates: pick the default, delete ones you don't want."""
     tpls = list_templates(root)
     st.caption(f"Templates are saved in `{templates_dir(root)}`. Save a new one from an open "
-               "project with **💾 Save as template** in the sidebar. The default is chosen "
+               "project with **Project actions > 💾 Save as template** in the sidebar. The default is chosen "
                "automatically under New project > Start from.")
     if not tpls:
         st.info("No templates yet. New projects start from Blank.")
@@ -1474,6 +1474,20 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                 if (val or None) != sett.get("root"):
                     sett["root"] = val or None
                     save_settings(sett)
+                nk = LK("g.root_now")
+                if nk not in st.session_state:
+                    st.session_state[nk] = str(root)
+
+                def switch_now():
+                    st.session_state.root_input = st.session_state[nk].strip() or str(DEFAULT_ROOT)
+                    st.session_state.settings_rerun_app = True  # the sidebar lists its projects
+
+                st.text_input("Folder in use now", key=nk, on_change=switch_now,
+                              help="Switch folders until you close the builder. The next start "
+                                   "opens the default folder above.")
+                if not root.is_dir():
+                    st.warning("The folder in use now doesn't exist yet; it will be created when "
+                               "you create a project.")
             with st.container(border=True):
                 st.markdown("##### Packet look")
                 ak = LK("g.accent")
@@ -1882,9 +1896,7 @@ with st.sidebar:
         if saved_root and not real_folder(saved_root).is_dir():
             saved_root = None  # e.g. a USB drive with a different letter on this PC
         st.session_state.root_input = str(real_folder(saved_root)) if saved_root else str(DEFAULT_ROOT)
-    root_str = st.text_input("Data folder", key="root_input",
-                             help="Switch folders for this session. Set the folder used at "
-                                  "startup in Settings.")
+    root_str = st.session_state.root_input  # switched in Settings > General
     root = real_folder(root_str.strip()) if root_str.strip() else DEFAULT_ROOT  # relative = inside the builder
 
     if st.session_state.get("lib_root") != str(root):
@@ -1909,21 +1921,31 @@ with st.sidebar:
         photos_per_page=str(_g.get("photos_per_page") or "4"))
     pages.set_accent(model.SETTINGS["accent"])
 
+    if st.session_state.pop("close_menus", False):  # after creating, moving or saving a template
+        st.session_state.new_project_menu = False
+        st.session_state.project_menu = False
     projects = list_projects(root)
     current = st.session_state.get("folder")
     if projects:
         paths = [str(p) for p in projects]
         idx = paths.index(current) if current in paths else None
-        choice = st.selectbox("Open a project", paths, index=idx, placeholder="Choose a project",
-                              format_func=lambda p_: project_label(root, Path(p_)))
+        with st.container(key="sb_open", horizontal=True, gap="small", wrap=False,
+                          vertical_alignment="bottom"):
+            choice = st.selectbox("Open a project", paths, index=idx,
+                                  placeholder="Choose a project",
+                                  format_func=lambda p_: project_label(root, Path(p_)))
+            new_box = st.popover(":material/add:", key="new_project_menu", help="New project",
+                                 on_change="rerun")  # tracked, so it can be closed after Create
         if choice and choice != current:
             open_project(Path(choice))
             st.session_state.page = "project"
             st.rerun()
     else:
         st.caption("No projects yet in this folder.")
+        new_box = st.container(border=True)
 
-    with st.expander("➕ New project", expanded=not projects):
+    with new_box:
+        st.markdown("**New project**")
         new_name = st.text_input("Folder name", placeholder="e.g. R101 Hyflex 2026")
         sources = {"Blank": None}
         templates = list_templates(root)
@@ -1959,6 +1981,7 @@ with st.sidebar:
                     model.save(dst, d_)
                 open_project(dst)
                 st.session_state.page = "project"
+                st.session_state.close_menus = True
                 go_tab(TAB_LABELS[0])
                 st.rerun()
 
@@ -1971,62 +1994,59 @@ with st.sidebar:
         save_settings(settings)
 
     editing_tpl = bool(current) and Path(current).parent == templates_dir(root)
-    if current and not editing_tpl:
-        st.divider()
-        st.markdown("#### Current Project")
-        with st.expander("📁 Move to FY"):
-            cur_p = Path(current)
-            here = cur_p.parent.name if cur_p.parent != root else "(not in an FY folder)"
-            st.caption(f"Now in: {here}")
-            fy_to = st.selectbox("Move to", fy_folders(root), index=None, accept_new_options=True,
-                                 key="move_fy", placeholder="Pick or type one like FY28")
-            target = (root / model.slug(fy_to) / cur_p.name) if fy_to and fy_to.strip() else None
-            if target is not None and target.exists() and target != cur_p:
-                st.warning(f"{model.slug(fy_to)} already has a project named {cur_p.name}.")
-            if st.button("Move project", disabled=target is None or target == cur_p or target.exists()):
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(cur_p), str(target))
-                open_project(target)
-                st.session_state.toast = f"Moved to {project_label(root, target)}."
-                st.rerun()
-        with st.expander("💾 Save as template"):
-            tname = st.text_input("Template name", value=Path(current).name, key="tpl_name")
-            st.caption("What to save:")
-            include = set()
-            for k, label, on in model.TEMPLATE_PARTS:
-                ck = f"tpl_inc_{k}"
-                if ck not in st.session_state:
-                    st.session_state[ck] = on
-                if st.checkbox(label, key=ck):
-                    include.add(k)
-            tdir = root / model.USER_TEMPLATES / model.slug(tname or "Template")
-            replace = False
-            if tdir.exists():
-                replace = st.checkbox("A template with this name exists. Replace it?",
-                                      key="tpl_replace")
-            if st.button("Save template", help="Left-out parts start the way a Blank "
-                         "project does. The year and file name are never saved.", disabled=not tname.strip() or (tdir.exists() and not replace)):
-                blank = library.apply_to_new_project(model.new_project(), LIB)
-                tdata = model.make_template(st.session_state.data, include, blank)
-                if tdir.exists():
-                    shutil.rmtree(tdir)
-                model.create(tdir, tdata)
-                for rel in model.template_file_paths(tdata):
-                    srcf = Path(current) / rel
-                    if srcf.exists():
-                        (tdir / rel).parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(srcf, tdir / rel)
-                st.session_state.toast = f"Saved template '{tdir.name}'. Use it from New project."
-                st.rerun()
-    if editing_tpl:
-        st.divider()
     if current:
-        st.caption(f"Saved automatically to\n\n`{current}`")
+        with st.popover("Project actions", key="project_menu", width="stretch",
+                        on_change="rerun"):  # tracked, so it can be closed after Move or Save
+            if not editing_tpl:
+                with st.expander("📁 Move to FY"):
+                    cur_p = Path(current)
+                    here = cur_p.parent.name if cur_p.parent != root else "(not in an FY folder)"
+                    st.caption(f"Now in: {here}")
+                    fy_to = st.selectbox("Move to", fy_folders(root), index=None, accept_new_options=True,
+                                         key="move_fy", placeholder="Pick or type one like FY28")
+                    target = (root / model.slug(fy_to) / cur_p.name) if fy_to and fy_to.strip() else None
+                    if target is not None and target.exists() and target != cur_p:
+                        st.warning(f"{model.slug(fy_to)} already has a project named {cur_p.name}.")
+                    if st.button("Move project", disabled=target is None or target == cur_p or target.exists()):
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(cur_p), str(target))
+                        open_project(target)
+                        st.session_state.close_menus = True
+                        st.session_state.toast = f"Moved to {project_label(root, target)}."
+                        st.rerun()
+                with st.expander("💾 Save as template"):
+                    tname = st.text_input("Template name", value=Path(current).name, key="tpl_name")
+                    st.caption("What to save:")
+                    include = set()
+                    for k, label, on in model.TEMPLATE_PARTS:
+                        ck = f"tpl_inc_{k}"
+                        if ck not in st.session_state:
+                            st.session_state[ck] = on
+                        if st.checkbox(label, key=ck):
+                            include.add(k)
+                    tdir = root / model.USER_TEMPLATES / model.slug(tname or "Template")
+                    replace = False
+                    if tdir.exists():
+                        replace = st.checkbox("A template with this name exists. Replace it?",
+                                              key="tpl_replace")
+                    if st.button("Save template", help="Left-out parts start the way a Blank "
+                                 "project does. The year and file name are never saved.", disabled=not tname.strip() or (tdir.exists() and not replace)):
+                        blank = library.apply_to_new_project(model.new_project(), LIB)
+                        tdata = model.make_template(st.session_state.data, include, blank)
+                        if tdir.exists():
+                            shutil.rmtree(tdir)
+                        model.create(tdir, tdata)
+                        for rel in model.template_file_paths(tdata):
+                            srcf = Path(current) / rel
+                            if srcf.exists():
+                                (tdir / rel).parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(srcf, tdir / rel)
+                        st.session_state.close_menus = True
+                        st.session_state.toast = f"Saved template '{tdir.name}'. Use it from New project."
+                        st.rerun()
+            if st.button("📂 Open project folder", width="stretch", help=f"`{current}`"):
+                open_in_explorer(Path(current))
         last_saved(Path(current))
-        if st.button("Open project folder"):
-            open_in_explorer(Path(current))
-
-    st.divider()
 
     def open_page(name: str) -> None:
         if st.session_state.get("page") not in ("defaults", "picklists"):
@@ -2035,10 +2055,11 @@ with st.sidebar:
         st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1  # same, for Settings
         st.session_state.scroll_top = True
 
-    st.button("📝 Defaults", width="stretch", on_click=open_page, args=("defaults",),
+    d1, d2 = st.columns(2, gap="small")
+    d1.button("📝 Defaults", width="stretch", on_click=open_page, args=("defaults",),
               type="primary" if st.session_state.get("page") == "defaults" else "secondary",
               help="The wording new projects start with")
-    st.button("📋 Pick Lists", width="stretch", on_click=open_page, args=("picklists",),
+    d2.button("📋 Pick Lists", width="stretch", on_click=open_page, args=("picklists",),
               type="primary" if st.session_state.get("page") == "picklists" else "secondary",
               help="The items behind 'Add from your list' in projects")
 
@@ -2882,7 +2903,7 @@ if tabs[5].open:  # only the open tab is drawn (faster)
                     save_settings(settings)
                 if EDITING_TPL:
                     st.info("Building is off while editing a template. Make a project from it "
-                            "(➕ New project) to build a packet.")
+                            "(+ beside Open a project) to build a packet.")
                 c1, c2 = st.columns(2)
                 if c1.button("📄 Build packet PDF", type="primary",
                              disabled=bool(result.problems) or EDITING_TPL):

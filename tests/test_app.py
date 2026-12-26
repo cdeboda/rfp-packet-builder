@@ -163,3 +163,30 @@ def test_quit_saves_the_last_edit_first(data_root, monkeypatch):
     import time
     time.sleep(2)
     assert stopped
+
+
+def test_switch_data_folder_in_settings(data_root, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    at = start_app(data_root)
+    sidebar_page(at, "Settings")
+    [t for t in at.text_input if t.label == "Folder in use now"][0].set_value(str(other)).run()
+    assert not at.exception, at.exception
+    assert at.session_state["lib_root"] == str(other)
+    assert not [s for s in at.selectbox if s.label == "Open a project"]  # no projects there
+
+
+def test_new_project_from_the_plus_menu(data_root):
+    at = start_app(data_root)
+    [t for t in at.text_input if t.label == "Folder name"][0].set_value("Plus Menu Test").run()
+    [b for b in at.button if b.label == "Create project"][0].click().run()
+    assert not at.exception, at.exception
+    assert (data_root / "Plus Menu Test" / "project.yaml").exists()
+    assert at.session_state["folder"] == str(data_root / "Plus Menu Test")
+
+
+def test_project_actions_menu(data_root):
+    at = start_app(data_root)
+    labels = [b.label for b in at.button]
+    for word in ("Move project", "Save template", "Open project folder"):
+        assert any(word in x for x in labels), word
