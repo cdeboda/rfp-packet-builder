@@ -1521,7 +1521,9 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                 def use_current():
                     st.session_state[dk] = stored_folder(str(root))
 
-                c2.button("Use current folder", on_click=use_current)
+                typed = st.session_state[dk].strip()
+                same = (real_folder(typed) if typed else DEFAULT_ROOT).resolve() == root.resolve()
+                c2.button("Use current folder", on_click=use_current, disabled=same)  # nothing to change
                 val = st.session_state[dk].strip()
                 if val and stored_folder(val) != val:  # typed a full path inside the builder
                     val = stored_folder(val)
@@ -1570,7 +1572,8 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                 def reset_accent():
                     st.session_state[ak] = "#1F3864"
 
-                c2.button("Back to navy (#1F3864)", on_click=reset_accent)
+                c2.button("Back to navy (#1F3864)", on_click=reset_accent,
+                          disabled=(g["accent"] or "#1F3864").upper() == "#1F3864")
                 acc = html.escape(g["accent"] or "#1F3864")
                 st.markdown(  # a sample of how headings look in the packet, following the picker
                     f'<div style="border:1px solid rgba(128,128,128,.35);border-radius:6px;'

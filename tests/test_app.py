@@ -258,3 +258,24 @@ def test_replace_template_in_read_only_folder(data_root):
     [b for b in at.button if b.label == "Save template"][0].click().run()
     assert not at.exception
     assert "Example" in (folder / "project.yaml").read_text(encoding="utf-8")
+
+
+def test_settings_reset_buttons_grey_until_changed(data_root):
+    def button(label):
+        return [b for b in at.button if b.label.startswith(label)][0]
+
+    at = start_app(data_root)
+    sidebar_page(at, "Settings")
+    at.text_input(key="settings_default_root").set_value(str(data_root)).run()
+    assert button("Use current folder").disabled
+    at.text_input(key="settings_default_root").set_value(str(data_root / "Elsewhere")).run()
+    assert not button("Use current folder").disabled
+    button("Use current folder").click().run()
+    assert button("Use current folder").disabled
+    at.radio(key="settings_section").set_value("Packet").run()
+    assert button("Back to navy").disabled
+    at.color_picker[0].set_value("#aa0000").run()
+    assert not button("Back to navy").disabled
+    button("Back to navy").click().run()
+    assert button("Back to navy").disabled
+    assert not at.exception
