@@ -2067,6 +2067,8 @@ with st.sidebar:
     st.markdown("""<style>
 [data-testid="stSidebarContent"] { display: flex; flex-direction: column; }
 /* the two page buttons share a row at every text size (fixed size text) */
+/* faint line above them: these are for all projects, the rest above is for the open one */
+.st-key-sb_pages { border-top: 1px solid rgba(128, 128, 128, .25); padding-top: .9rem; }
 .st-key-sb_pages button { padding: 0 6px; }
 .st-key-sb_pages button p { font-size: 15px; white-space: nowrap; }
 [data-testid="stSidebarUserContent"] { flex: 1 0 auto; display: flex; flex-direction: column;
