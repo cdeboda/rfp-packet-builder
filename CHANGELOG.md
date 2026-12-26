@@ -3,6 +3,7 @@
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
 ## Unreleased
+- The page preview (and its ? tip) no longer shifts left and right at some window sizes.
 - Clearer wording for the Pick Lists link under Buildings on the Project tab.
 
 ## v2.1.5 (2026-12-26)

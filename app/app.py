@@ -3095,7 +3095,8 @@ if st.session_state.get("show_preview", True):
       div[data-testid="stColumn"]:has(.pv-anchor) > div {
         position: fixed !important; top: 3.75rem; bottom: 0; z-index: 95;
         left: var(--pv-left, 60%); width: var(--pv-width, 38%) !important;
-        overflow-y: auto; padding: 1rem 1.75rem 1.5rem 1.75rem;
+        /* keep room for the scrollbar: a page that only just fits made it flicker on and off */
+        overflow-y: auto; scrollbar-gutter: stable; padding: 1rem 1.75rem 1.5rem 1.75rem;
         border-left: 1px solid rgba(128, 128, 128, .35); background: var(--app-bg, #fff);
       }
       [data-testid="stLayoutWrapper"]:has(> .st-key-projhead),
