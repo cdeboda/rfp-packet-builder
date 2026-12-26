@@ -3,7 +3,7 @@
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
 ## v2.1.0 (2026-12-26)
-- **New:** Settings opens as a popup with a menu on the left: General, Appearance, Templates, Saved files, Backups and About, with faint lines between the groups.
+- **New:** Settings opens as a popup with a menu on the left: General, Templates, Saved files, Appearance, Backups and About, with faint lines between the groups.
 - **New:** Settings is now a ⚙️ cog beside the sidebar title.
 - **New:** A ⏻ Quit button beside the cog stops the builder and closes its window (and the tab, when the browser allows it), after saving your work.
 - **New:** Settings > Appearance: theme (system default, light or dark), theme color and text size for the builder on this PC. It replaces the theme choice in the ⋮ menu.

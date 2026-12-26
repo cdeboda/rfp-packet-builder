@@ -1592,8 +1592,8 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
 
 # ------------------------------------------------------------------ Settings popup
 
-SETTINGS_SECTIONS = ["General", "Appearance", "Templates", "Saved files", "Backups", "About"]
-SETTINGS_DIVIDERS = ("Templates", "Backups", "About")  # a faint line above each
+SETTINGS_SECTIONS = ["General", "Templates", "Saved files", "Appearance", "Backups", "About"]
+SETTINGS_DIVIDERS = ("Templates", "Appearance", "About")  # a faint line above each
 SETTINGS_CSS = """<style>
 /* the left-hand section list looks like a menu, not a set of radio buttons */
 .st-key-settings_nav [data-testid="stRadio"] [role="radiogroup"] { gap: 0.15rem; flex-direction: column; }
