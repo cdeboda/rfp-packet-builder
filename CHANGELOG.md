@@ -2,7 +2,7 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.1.4 (2026-12-26)
 - Settings moved from beside the title to the bottom of the sidebar, between the version and Quit.
 - The browser tab shows the version (e.g. RFP Builder v2.1.4).
 
