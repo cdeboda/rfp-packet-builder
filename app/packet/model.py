@@ -433,7 +433,7 @@ def save(folder: Path, data: dict) -> None:
     tmp.replace(folder / PROJECT_FILE)
 
 
-# App-wide settings from Settings > General, set by the app before each run.
+# App-wide settings from Settings > Packet and Backups, set by the app before each run.
 SETTINGS = {"accent": "#1F3864", "name_pattern": "{year} - {title} - {rooms}",
             "backup_every": 10, "backup_keep": 30,
             "cover_line": "Request for Proposal: AV Contractor"}

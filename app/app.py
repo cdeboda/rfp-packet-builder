@@ -1141,7 +1141,7 @@ LIB_CARD_CSS = """<style>
 
 def render_library(lib: dict, root: Path, mode: str = "settings", section: str = "") -> None:
     """📝 Defaults / 📋 Pick Lists pages, or one section of the ⚙️ Settings popup (mode
-    "settings", section General/Templates/Saved files/Backups); all edit library.yaml."""
+    "settings", section General/Packet/Templates/Saved files/Backups); all edit library.yaml."""
     import pandas as pd
     st.html(PANEL_CSS)
     if mode == "defaults":
@@ -1234,11 +1234,11 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
         t1 = st.container()
         t5 = t6 = tF = tP = t4 = tD = None
     else:  # how the app works: one section of the Settings popup at a time
-        t5, t6, tF, tB = (st.container() if section == name else None
-                          for name in ("General", "Templates", "Saved files", "Backups"))
+        t5, tK, t6, tF, tB = (st.container() if section == name else None
+                              for name in ("General", "Packet", "Templates", "Saved files", "Backups"))
         tP = t4 = tD = t1 = None
     if mode != "settings":
-        tB = None
+        tB = tK = None
 
     def spanel(title):  # a plain bordered box with a small header, like the rest of these pages
         box = st.container(border=True)
@@ -1489,6 +1489,18 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                     st.warning("The folder in use now doesn't exist yet; it will be created when "
                                "you create a project.")
             with st.container(border=True):
+                st.markdown("##### Tips")
+                tk = LK("g.show_tips")
+                if tk not in st.session_state:
+                    st.session_state[tk] = bool(g.get("show_tips", True))
+                g["show_tips"] = st.toggle(
+                    "Show the blue how-to tips", key=tk,
+                    help="The blue how-to boxes on the project tabs, Defaults and Pick Lists. "
+                         "Hover tips (ⓘ) always stay.")
+    if tK is not None:  # what vendors see
+        with tK:
+            g = lib["general"]
+            with st.container(border=True):
                 st.markdown("##### Packet look")
                 ak = LK("g.accent")
                 if ak not in st.session_state:
@@ -1536,15 +1548,6 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                     "Position arrow step", min_value=1, max_value=25, step=1, key=k,
                     help="How far one click of the ‹ › arrows beside a photo's Position slider "
                          "moves it (the slider runs 0 to 100)."))
-            with st.container(border=True):
-                st.markdown("##### Tips")
-                tk = LK("g.show_tips")
-                if tk not in st.session_state:
-                    st.session_state[tk] = bool(g.get("show_tips", True))
-                g["show_tips"] = st.toggle(
-                    "Show the blue how-to tips", key=tk,
-                    help="The blue how-to boxes on the project tabs, Defaults and Pick Lists. "
-                         "Hover tips (ⓘ) always stay.")
     if tB is not None:
         with tB:
             g = lib["general"]
@@ -1606,7 +1609,7 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
 
 # ------------------------------------------------------------------ Settings popup
 
-SETTINGS_SECTIONS = ["General", "Templates", "Saved files", "Appearance", "Backups", "About"]
+SETTINGS_SECTIONS = ["General", "Packet", "Templates", "Saved files", "Appearance", "Backups", "About"]
 SETTINGS_DIVIDERS = ("Templates", "Appearance", "About")  # a faint line above each
 SETTINGS_CSS = """<style>
 /* the left-hand section list looks like a menu, not a set of radio buttons */
@@ -1633,7 +1636,7 @@ SETTINGS_CSS += "<style>" + "".join(
     "border-top: 1px solid rgba(128, 128, 128, 0.25); }"
     for n in SETTINGS_DIVIDERS) + "</style>"
 
-# ---- Settings > Appearance: the app's own look on this PC (the packet's accent is under General)
+# ---- Settings > Appearance: the app's own look on this PC (the packet's accent is under Packet)
 FONT_SIZES = {"Small": 14, "Default": 16, "Large": 18, "Extra large": 20}
 # (light mode shade, dark mode shade); Default is the builder's own navy
 THEME_COLORS = {
@@ -1725,7 +1728,7 @@ def settings_appearance() -> None:
         st.radio("Theme color", list(THEME_COLORS), key="cfg_theme_color", horizontal=True,
                  on_change=save, args=("theme_color", "cfg_theme_color"),
                  help="Buttons, the open tab, checkboxes and other highlights in the builder. "
-                      "The packet's own accent color is under General > Packet look.")
+                      "The packet's own accent color is under Packet > Packet look.")
         dark = getattr(getattr(st.context, "theme", None), "type", None) == "dark"
         st.markdown("<style>" + "".join(  # a color dot in front of each choice
             f".st-key-cfg_theme_color [role=radiogroup] > :nth-child({n}) "
@@ -2794,7 +2797,7 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                                         "Position ↔" if direction == "x" else "Position ↕",
                                         0, 100, key=sk,
                                         help="Slide to move the view across the photo (right shows more of its right side). 50 is "
-                                             "centered; use ‹ › to nudge it (step size in Settings > General).")
+                                             "centered; use ‹ › to nudge it (step size in Settings > Packet).")
                                     a1.button("‹", key=K(f"ph.{ph['id']}.nl"), on_click=nudge,
                                               kwargs={"step": -1})
                                     a3.button("›", key=K(f"ph.{ph['id']}.nr"), on_click=nudge,
@@ -2896,7 +2899,7 @@ if tabs[5].open:  # only the open tab is drawn (faster)
             with dsec("Output", key="b.output"):
                 field(P, "output_name", "Output file name (leave blank for the default)", "p.out",
                       placeholder=model.default_output_name(data),
-                      help="The default comes from the file name pattern in ⚙️ Settings > General.")
+                      help="The default comes from the file name pattern in ⚙️ Settings > Packet.")
                 st.caption(f"Saves to `{folder / 'output' / model.output_name(data)}`")
                 ok_ = "build_open_pdf"
                 if ok_ not in st.session_state:
