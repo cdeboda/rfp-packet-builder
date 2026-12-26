@@ -1936,7 +1936,7 @@ if "reopen" in st.query_params:  # the project that was open before Appearance r
 settings = load_settings()
 with st.sidebar:
     st.markdown(  # title on one line at every text size (shrinks with the sidebar)
-        "<style>.st-key-sb_title { container-type: inline-size; }"
+        "<style>.st-key-sb_title { container-type: inline-size; padding-bottom: .6rem; }"
         ".st-key-sb_title h1 { padding: 0; white-space: nowrap;"
         " font-size: min(28px, calc(100cqi / 6.6)) !important; }</style>",
         unsafe_allow_html=True)
