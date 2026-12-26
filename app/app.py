@@ -1,0 +1,2764 @@
+"""RFP Builder: the browser form.
+
+Start it with "RFP Builder.bat" (Windows) or:  python -m streamlit run app.py
+"""
+from __future__ import annotations
+
+import copy
+import html
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+import streamlit as st
+import yaml
+from PIL import Image, ImageOps
+
+from packet import assemble, defaults as D, docx_export, library, model, pages, preview
+
+try:  # iPhone HEIC photos, if pillow-heif is installed
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+    PHOTO_TYPES = ["jpg", "jpeg", "png", "heic", "heif"]
+except ImportError:
+    PHOTO_TYPES = ["jpg", "jpeg", "png"]
+
+APP_DIR = Path(__file__).resolve().parent
+APP_HOME = APP_DIR.parent  # the builder folder: launcher, app, data, python, backups
+STARTER_TEMPLATES = APP_DIR / "defaults" / "templates"  # copied into a data folder once
+DATA_DIR = APP_HOME / "data"            # your projects, templates, library.yaml, settings
+LEGACY_PROJECTS = APP_HOME / "Projects"  # where data lived before v2.0.0
+OLD_SETTINGS_FILE = Path.home() / ".rfp_packet_builder.json"
+
+
+def app_version() -> tuple[str, str]:
+    """(version, build date) from app/VERSION.txt."""
+    try:
+        lines = (APP_DIR / "VERSION.txt").read_text().splitlines()
+        return lines[0].strip(), (lines[1].strip() if len(lines) > 1 else "")
+    except (OSError, IndexError):
+        return "", ""
+
+
+def migrate_layout() -> None:
+    """v2.0.0: the Projects folder became data, settings moved into data, the launcher lost 'Start'."""
+    try:
+        if LEGACY_PROJECTS.is_dir() and not DATA_DIR.exists():
+            LEGACY_PROJECTS.rename(DATA_DIR)
+            note = DATA_DIR / "Your projects are saved here.txt"
+            if note.exists():
+                note.unlink()
+        new_launcher, old_launcher = APP_HOME / "RFP Builder.bat", APP_HOME / "Start RFP Builder.bat"
+        if new_launcher.exists() and old_launcher.exists():
+            old_launcher.unlink()
+    except OSError:
+        pass
+
+
+PORTABLE = (APP_HOME / "python").is_dir() or DATA_DIR.is_dir() or LEGACY_PROJECTS.is_dir()
+if PORTABLE:
+    migrate_layout()
+    DATA_DIR.mkdir(exist_ok=True)
+# In the portable folder everything you make lives in its data folder, so it travels with
+# it and updates never touch it; otherwise in Documents.
+DEFAULT_ROOT = DATA_DIR if PORTABLE else Path.home() / "Documents" / "RFP Builder"
+SETTINGS_FILE = DATA_DIR / "settings.json" if PORTABLE else OLD_SETTINGS_FILE
+
+st.set_page_config(page_title="RFP Builder", page_icon="📄", layout="wide")
+
+
+# ------------------------------------------------------------------ helpers
+
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS_FILE.read_text())
+    except Exception:  # noqa: BLE001
+        pass
+    if SETTINGS_FILE != OLD_SETTINGS_FILE and OLD_SETTINGS_FILE.exists():
+        try:  # settings from before v2.0.0 lived in the Windows user folder
+            s = json.loads(OLD_SETTINGS_FILE.read_text())
+        except Exception:  # noqa: BLE001
+            return {}
+        root = s.get("root")
+        if root:
+            s["root"] = root = stored_folder(root)  # a full path inside the builder becomes relative
+        if root and not Path(root).expanduser().is_absolute():
+            parts = Path(root).parts
+            if parts and parts[0] == "Projects":  # the old Projects folder is now data
+                s["root"] = str(Path("data", *parts[1:]))
+        save_settings(s)
+        return s
+    return {}
+
+
+def stored_folder(path: str) -> str:
+    """A folder inside the builder's own folder is saved relative to it (e.g. 'Projects'),
+    so the setting still works after the whole builder is moved. Others are kept in full."""
+    p = Path(path).expanduser()
+    if p.is_absolute():
+        try:
+            return str(p.resolve().relative_to(APP_HOME.resolve())) or "."
+        except (ValueError, OSError):
+            return str(p)
+    return str(path)
+
+
+def real_folder(stored: str) -> Path:
+    """The folder a saved setting points to on this PC (relative = inside the builder)."""
+    p = Path(stored).expanduser()
+    return p if p.is_absolute() else (APP_HOME / p).resolve()
+
+
+def save_settings(s: dict) -> None:
+    try:
+        SETTINGS_FILE.write_text(json.dumps(s, indent=2))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def fy_folders(root: Path) -> list[str]:
+    """Folders inside Projects that group projects (e.g. FY28): any folder that
+    isn't itself a project or the Templates folder."""
+    if not root.is_dir():
+        return []
+    return sorted((p.name for p in root.iterdir()
+                   if p.is_dir() and not p.name.startswith(".")
+                   and p.name not in (model.USER_TEMPLATES, model.SAVED_FILES)
+                   and not (p / model.PROJECT_FILE).exists()), reverse=True)
+
+
+def list_projects(root: Path) -> list[Path]:
+    """Projects directly in the data folder and one level down (FY folders)."""
+    if not root.exists():
+        return []
+    found = [p for p in root.iterdir() if (p / model.PROJECT_FILE).exists()]
+    for fy in fy_folders(root):
+        found += [p for p in (root / fy).iterdir() if (p / model.PROJECT_FILE).exists()]
+    return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def project_label(root: Path, p: Path) -> str:
+    """'FY28 › SCI Classroom Upgrades', or just the name when not in an FY folder."""
+    p = Path(p)
+    return f"{p.parent.name} › {p.name}" if p.parent != Path(root) else p.name
+
+
+def templates_dir(root: Path) -> Path:
+    return Path(root) / model.USER_TEMPLATES
+
+
+def list_templates(root: Path) -> list[Path]:
+    """All templates: the Templates folder inside the data folder."""
+    tdir = templates_dir(root)
+    if not tdir.is_dir():
+        return []
+    return sorted(p for p in tdir.iterdir() if (p / model.PROJECT_FILE).exists())
+
+
+def ensure_templates(root: Path) -> None:
+    """A data folder with no Templates folder gets the starter templates.
+    Once the folder exists it is yours: nothing is re-added."""
+    tdir = templates_dir(root)
+    if tdir.exists() or not STARTER_TEMPLATES.is_dir():
+        return
+    try:
+        shutil.copytree(STARTER_TEMPLATES, tdir)
+    except OSError:
+        pass
+
+
+def uid() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+def ensure_ids(data: dict) -> None:
+    for room in data["rooms"]:
+        room.setdefault("id", uid())
+        if "tag" not in room and model.looks_like_room(room.get("name", "")):
+            room["tag"] = room["name"].strip()  # rooms older versions made from tags
+        for ph in room["photos"]:
+            ph.setdefault("id", uid())
+    for doc in data["files"]["product_docs"]:
+        doc.setdefault("id", uid())
+
+
+def open_project(folder: Path) -> None:
+    data = model.load(folder)
+    ensure_ids(data)
+    st.session_state.folder = str(folder)
+    st.session_state.data = data
+    st.session_state.saved = yaml.safe_dump(data, sort_keys=False)
+    st.session_state.gen = st.session_state.get("gen", 0) + 1  # fresh widget keys
+    st.session_state.last_build = None
+    st.session_state.prev_data = None
+    st.session_state.highlights = {}
+
+
+def K(name: str) -> str:
+    """Widget key, unique per opened project."""
+    return f"{st.session_state.gen}:{name}"
+
+
+def _bound(k, label, get, set_, area=False, height=None, help=None, placeholder=None,
+           on_change=None, args=None, label_visibility="visible"):
+    if k not in st.session_state:
+        st.session_state[k] = get() or ""
+    if area:
+        val = st.text_area(label, key=k, height=height, help=help, placeholder=placeholder,
+                           on_change=on_change, args=args, label_visibility=label_visibility)
+    else:
+        val = st.text_input(label, key=k, help=help, placeholder=placeholder,
+                            on_change=on_change, args=args, label_visibility=label_visibility)
+    set_(val)
+    return val
+
+
+def field(obj: dict, key: str, label: str, wkey: str, area=False, height=None, help=None,
+          placeholder=None, **kw):
+    return _bound(K(wkey), label, lambda: obj.get(key, ""), lambda v: obj.__setitem__(key, v),
+                  area, height, help, placeholder, **kw)
+
+
+BULLET_HINT = "One bullet per line. Start a line with - to make it a sub-bullet of the line above."
+
+CEILING_TYPES = ["Suspended (acoustic ceiling tile)", "Hard ceiling", "Open structure"]  # AVIXA terms
+TILE_SIZES = ["2' x 2'", "2' x 4'"]
+FLOOR_TYPES = ["Carpet", "Tile", "Raised access floor", "Concrete"]
+
+
+def choice_field(obj: dict, key: str, label: str, options: list[str], wkey: str,
+                 blank_label: str = "Not specified", help: str | None = None) -> None:
+    """Dropdown of common values, with 'Other' to type your own."""
+    other = "Other (type it)"
+    cur = (obj.get(key) or "").strip()
+    sk, tk = K(wkey), K(wkey + ".other")
+    if sk not in st.session_state:
+        st.session_state[sk] = cur if cur in options else (other if cur else "")
+        st.session_state[tk] = "" if cur in options else cur
+    choice = st.selectbox(label, [""] + options + [other], key=sk, help=help,
+                          format_func=lambda o: o or blank_label)
+    if choice == other:
+        obj[key] = st.text_input(f"{label}: other", key=tk, label_visibility="collapsed",
+                                 placeholder="Type the type").strip()
+    else:
+        obj[key] = choice
+
+
+def date_box(data: dict, m: dict, fld: str, label: str, wkey: str, **kw) -> None:
+    """A date field that always shows the project's value, so the same date
+    typed on the Project tab or the Timeline tab stays the same in both."""
+    k = K(wkey)
+    st.session_state[k] = m.get(fld, "") or ""
+
+    def changed():
+        v = (st.session_state.get(k) or "").strip()
+        if fld == "date" and m.get("key") in model.LINKED:
+            m["date"] = v
+            m["linked"] = not v or v == model.linked_value(data["timeline"]["phases"], m["key"])
+        else:
+            m[fld] = v
+        model.sync_dates(data)
+
+    st.text_input(label, key=k, on_change=changed, **kw)
+
+
+def link_note(data: dict, m: dict, wkey: str) -> None:
+    """Under a linked date: what it follows, or a button to follow it again."""
+    src = model.LINK_HELP[m["key"]]
+    if m.get("linked", True):
+        st.caption(f"🔗 Follows {src}")
+    else:
+        def relink():
+            m["linked"] = True
+            model.sync_dates(data)
+
+        st.button("↺ Link to " + src, key=K(wkey + ".relink"), on_click=relink, type="tertiary",
+                  help="Go back to filling this date in automatically.")
+
+
+def rename_room(room: dict, wkey: str) -> None:
+    """A room renamed on the Rooms tab is renamed in the Project tab's room tags too."""
+    old, new = (room.get("name") or "").strip(), (st.session_state.get(wkey) or "").strip()
+    data = st.session_state.data
+    tags = data["project"].get("room_list") or []
+    room["name"] = new
+    if new:
+        room["tag"] = new
+    if old and new and old != new:
+        tags = [new if t == old else t for t in tags]
+        if new not in tags and model.looks_like_room(new):
+            tags.append(new)
+    data["project"]["room_list"] = tags
+    st.session_state[K("p.roomtags")] = list(tags)
+
+
+def unused_photos(data: dict) -> list[str]:
+    """Photos in the project folder that no room uses any more (removed earlier)."""
+    pdir = Path(st.session_state.folder) / "files" / "photos"
+    if not pdir.is_dir():
+        return []
+    used = {ph["path"] for r in data["rooms"] for ph in r.get("photos", [])}
+    rels = [f"files/photos/{f.name}" for f in sorted(pdir.iterdir()) if f.is_file()]
+    return [r for r in rels if r not in used]
+
+
+def same_photo(new: Path) -> str:
+    """If an identical photo is already in the project folder, delete the new copy
+    and return the existing one's path; else the new file's path."""
+    folder = Path(st.session_state.folder)
+    data_ = new.read_bytes()
+    for f in new.parent.iterdir():
+        if f != new and f.is_file() and f.stat().st_size == len(data_) and f.read_bytes() == data_:
+            new.unlink()
+            return f.relative_to(folder).as_posix()
+    return new.relative_to(folder).as_posix()
+
+
+def unique_path(folder: Path, name: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    stem, suffix = Path(name).stem, Path(name).suffix
+    p = folder / f"{stem}{suffix}"
+    n = 2
+    while p.exists():
+        p = folder / f"{stem} ({n}){suffix}"
+        n += 1
+    return p
+
+
+def save_upload(upload, subdir: str) -> str:
+    folder = Path(st.session_state.folder)
+    dst = unique_path(folder / "files" / subdir, upload.name)
+    dst.write_bytes(upload.getbuffer())
+    return dst.relative_to(folder).as_posix()
+
+
+def bump(name: str) -> None:
+    """Reset a file uploader after its files have been taken in."""
+    st.session_state[f"up:{name}"] = st.session_state.get(f"up:{name}", 0) + 1
+
+
+def uploader(label, name, types, multiple=True, help=None):
+    key = f"{st.session_state.gen}:up:{name}:{st.session_state.get(f'up:{name}', 0)}"
+    return st.file_uploader(label, type=types, accept_multiple_files=multiple, key=key, help=help)
+
+
+SAVED_SLOTS = [("bom", "Bill of Materials"), ("drawings", "Line Drawings"),
+               ("architectural", "Architectural Drawings"), ("product_docs", "Product Documentation")]
+
+
+def saved_dir(slot: str) -> Path:
+    return Path(st.session_state.lib_root) / model.SAVED_FILES / slot
+
+
+def saved_files(slot: str) -> list[Path]:
+    d = saved_dir(slot)
+    return sorted((p for p in d.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"),
+                  key=lambda p: p.name.lower()) if d.is_dir() else []
+
+
+def _file_refs(data: dict) -> list[str]:
+    f = data["files"]
+    return ([r for k in ("bom", "drawings", "architectural") for r in f[k]]
+            + [d_["path"] for d_ in f["product_docs"]])
+
+
+def delete_file(lst: list, i: int, field_name: str | None) -> None:
+    """🗑️ popover: take the file out of the project and delete it from the project folder."""
+    rel = lst[i] if field_name is None else lst[i][field_name]
+    with st.popover("🗑️", help="Delete this file"):
+        st.write(f"Delete **{Path(rel).name}**? It comes out of the packet and is deleted from "
+                 "the project folder. Your original file elsewhere is not touched.")
+        if st.button("Yes, delete", key=K(f"del.{rel}"), type="primary"):
+            folder = Path(st.session_state.folder)
+            lst.pop(i)
+            p = (folder / rel).resolve()
+            if (rel not in _file_refs(st.session_state.data) and p.is_file()
+                    and folder.resolve() in p.parents):
+                p.unlink()
+            st.session_state.toast = f"Deleted {Path(rel).name}."
+            st.rerun()
+
+
+def star_file(rel: str, slot: str) -> None:
+    """⭐ copies a project file into Saved Files so other projects can pick it."""
+    def save():
+        src = Path(st.session_state.folder) / rel
+        dst = saved_dir(slot) / Path(rel).name
+        if dst.exists():
+            st.session_state.toast = f"{dst.name} is already in your saved files."
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            st.session_state.toast = f"Saved {dst.name} for reuse (⚙️ Settings > Files)."
+    st.button("⭐", key=K(f"star.{rel}"), on_click=save,
+              disabled=not (Path(st.session_state.folder) / rel).exists(),
+              help="Save a copy to your saved files, so you can add it to other projects "
+                   "without searching for it")
+
+
+def add_from_saved(slot: str, subdir: str, lst: list, docs: bool = False) -> None:
+    """Pick files from Saved Files and copy them into this project."""
+    avail = saved_files(slot)
+    if not avail:
+        return
+    ck = f"sv:{slot}"
+    a1, a2 = st.columns([5, 1], vertical_alignment="bottom")
+    pick = a1.multiselect("Add from your saved files", [p.name for p in avail],
+                          key=K(f"sv.{slot}.{st.session_state.get(ck, 0)}"),
+                          placeholder="Choose saved files")
+    if a2.button("Add", key=K(f"sv.{slot}.add"), disabled=not pick):
+        folder = Path(st.session_state.folder)
+        for name in pick:
+            dst = unique_path(folder / "files" / subdir, name)
+            shutil.copy2(saved_dir(slot) / name, dst)
+            rel = dst.relative_to(folder).as_posix()
+            lst.append({"id": uid(), "path": rel, "label": Path(name).stem} if docs else rel)
+        st.session_state[ck] = st.session_state.get(ck, 0) + 1
+        st.rerun()
+
+
+def render_saved_files() -> None:
+    """Settings > Files: the files you reuse across projects."""
+    st.caption(f"Files you use often, saved in `{Path(st.session_state.lib_root) / model.SAVED_FILES}` "
+               "so they travel with your projects. Add them to a project from the Files tab "
+               "with **Add from your saved files**, or save a project's file here with its ⭐ "
+               "button.")
+    for slot, label in SAVED_SLOTS:
+        files = saved_files(slot)
+        note = count_note([p.stat().st_size for p in files])
+        with st.container(border=True):
+            st.markdown(f"##### {label}" + (f" :gray[{note}]" if note else ""))
+            for p in files:
+                c1, c2 = st.columns([8, 1], vertical_alignment="center")
+                c1.markdown(f"📄 {md_escape(p.name)} :gray[· {fsize(p.stat().st_size)}]")
+                with c2.popover("🗑️", help="Delete this saved file"):
+                    st.write(f"Delete **{p.name}** from your saved files? Projects that already "
+                             "use it keep their own copy.")
+                    if st.button("Yes, delete", key=f"svdel.{slot}.{p.name}", type="primary"):
+                        p.unlink(missing_ok=True)
+                        st.session_state.toast = f"Deleted {p.name} from your saved files."
+                        st.rerun()
+            uk = f"svup.{slot}.{st.session_state.get(f'svup:{slot}', 0)}"
+            ups = st.file_uploader(f"Add {label} PDF(s)", type=["pdf"], accept_multiple_files=True,
+                                   key=uk)
+            if ups:
+                for up in ups:
+                    unique_path(saved_dir(slot), up.name).write_bytes(up.getbuffer())
+                st.session_state[f"svup:{slot}"] = st.session_state.get(f"svup:{slot}", 0) + 1
+                st.rerun()
+
+
+def pick_df(items: list, sel: list, shorts: dict | None = None):
+    """Pick-list table rows; typed so an empty list (e.g. a new Buildings list) still edits.
+    With shorts (the Buildings list), a Short name column too."""
+    import pandas as pd
+    df = pd.DataFrame({"item": pd.array([str(i) for i in items], dtype="string"),
+                       "delete": pd.array([bool(x) for x in sel], dtype="bool")})
+    if shorts is not None:
+        df["short"] = pd.array([shorts.get(str(i), "") for i in items], dtype="string")
+    return df
+
+
+def fsize(n: int) -> str:
+    """File size the way Windows shows it, e.g. 2.4 MB."""
+    for unit in ("bytes", "KB", "MB"):
+        if n < 1024 or unit == "MB":
+            return f"{n:,} bytes" if unit == "bytes" else f"{n:.1f} {unit}"
+        n /= 1024
+    return ""
+
+
+def _size(rel: str) -> int:
+    p = Path(st.session_state.folder) / rel
+    return p.stat().st_size if p.is_file() else 0
+
+
+def md_escape(t: str) -> str:
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|~<>$:])", r"\\\1", t)
+
+
+def count_note(sizes: list[int]) -> str:
+    n = len(sizes)
+    return f"({n} file{'s' if n != 1 else ''}, {fsize(sum(sizes))})" if n else ""
+
+
+def rename_file(lst: list, i: int, field_name: str | None, exists: bool) -> None:
+    """✏️ popover to rename an uploaded file (in the project folder) and its entry."""
+    rel = lst[i] if field_name is None else lst[i][field_name]
+    cur = Path(rel)
+    with st.popover("✏️", help="Rename this file", disabled=not exists):
+        nk = K(f"ren.{rel}")
+        new = st.text_input("New file name", value=cur.stem, key=nk)
+        stem = re.sub(r'[<>:"/\\|?*]+', "", new.strip())
+        stem = stem[:-4] if stem.lower().endswith(".pdf") else stem
+        stem = stem.strip(" .")
+        target = cur.with_name(stem + cur.suffix) if stem else None
+        folder_ = Path(st.session_state.folder)
+        clash = target is not None and target != cur and (folder_ / target).exists()
+        if clash:
+            st.warning("A file with that name is already here.")
+
+        def do():
+            try:
+                (folder_ / cur).rename(folder_ / target)
+            except OSError as e:
+                st.session_state.toast = f"Couldn't rename (is the file open somewhere?): {e}"
+                return
+            if field_name is None:
+                lst[i] = target.as_posix()
+            else:
+                lst[i][field_name] = target.as_posix()
+            st.session_state.toast = f"Renamed to {target.name}."
+
+        st.button("Rename", key=K(f"ren.{rel}.go"), on_click=do,
+                  disabled=target is None or target == cur or clash)
+
+
+@st.fragment(run_every=10)
+def last_saved(folder: Path) -> None:
+    """'Last saved 11:52 AM (3 minutes ago)', refreshed every few seconds."""
+    import datetime as _dt
+    f = folder / model.PROJECT_FILE
+    if not f.exists():
+        return
+    t = _dt.datetime.fromtimestamp(f.stat().st_mtime)
+    now = _dt.datetime.now()
+    clock = t.strftime("%I:%M %p").lstrip("0")
+    when = clock if t.date() == now.date() else f"{t.strftime('%b')} {t.day}, {clock}"
+    mins = int((now - t).total_seconds() // 60)
+    if mins < 1:
+        ago = "just now"
+    elif mins < 60:
+        ago = f"{mins} minute{'s' if mins != 1 else ''} ago"
+    elif mins < 60 * 24:
+        h = mins // 60
+        ago = f"{h} hour{'s' if h != 1 else ''} ago"
+    else:
+        d = mins // (60 * 24)
+        ago = f"{d} day{'s' if d != 1 else ''} ago"
+    st.caption(f"💾 Last saved {when} ({ago})")
+
+
+def move_selected(items: list, sel: list, delta: int) -> tuple[list, list]:
+    """Move the ticked items one step up (-1) or down (+1), keeping their order."""
+    items, sel = list(items), list(sel)
+    rng = range(1, len(items)) if delta < 0 else range(len(items) - 2, -1, -1)
+    for i in rng:
+        j = i + delta
+        if sel[i] and not sel[j]:
+            items[i], items[j] = items[j], items[i]
+            sel[i], sel[j] = sel[j], sel[i]
+    return items, sel
+
+
+def move(lst: list, i: int, delta: int) -> None:
+    j = i + delta
+    if 0 <= j < len(lst):
+        lst[i], lst[j] = lst[j], lst[i]
+
+
+def open_in_explorer(path: Path) -> None:
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(path)  # noqa: S606
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+        else:
+            subprocess.Popen(["xdg-open", str(path)])
+    except Exception as e:  # noqa: BLE001
+        st.error(f"Couldn't open {path}: {e}")
+
+
+TAB_LABELS = ["1 · Project", "2 · Timeline", "3 · Details", "4 · Rooms", "5 · Files", "6 · Build"]
+
+
+def go_tab(label: str) -> None:
+    st.session_state.main_tabs = label
+    st.session_state.gen = st.session_state.get("gen", 0) + 1  # see _tab_switched
+    st.session_state.scroll_top = True
+
+
+def nav(i: int) -> None:
+    """Back / Next buttons at the bottom of a tab."""
+    st.divider()
+    b, _, n = st.columns([2, 1, 2])
+    if i > 0:
+        b.button(f"← Back: {TAB_LABELS[i - 1].split(' · ')[1]}", key=f"nav.back.{i}",
+                 on_click=go_tab, args=(TAB_LABELS[i - 1],), width="stretch")
+    if i < len(TAB_LABELS) - 1:
+        n.button(f"Next: {TAB_LABELS[i + 1].split(' · ')[1]} →", key=f"nav.next.{i}",
+                 on_click=go_tab, args=(TAB_LABELS[i + 1],), type="primary", width="stretch")
+
+
+SCROLL_MEMORY_JS = """<script>
+  // Remember how far down the project page is scrolled (only while a project's tabs are on
+  // screen), so coming back from Settings can return to the same spot.
+  const doc = window.parent.document, win = doc.defaultView;
+  if (!win.__rfpScrollWatch) {
+    win.__rfpScrollWatch = true;
+    doc.addEventListener('scroll', (e) => {
+      const m = doc.querySelector('[data-testid="stMain"]');
+      if (m && e.target === m && doc.querySelector('.st-key-main_tabs'))
+        win.sessionStorage.setItem('rfpProjectScroll', String(m.scrollTop));
+    }, true);
+  }
+</script>"""
+
+RESTORE_SCROLL_JS = """<script>
+  const doc = window.parent.document, win = doc.defaultView;
+  const want = Number(win.sessionStorage.getItem('rfpProjectScroll') || 0);
+  let tries = 0;
+  (function go() {  // the page fills in over a moment, so keep trying until it's tall enough
+    const m = doc.querySelector('[data-testid="stMain"]');
+    if (m) m.scrollTo({top: want, behavior: 'instant'});
+    if (m && Math.abs(m.scrollTop - want) < 5) return;
+    if (++tries < 40) win.setTimeout(go, 100);
+  })();
+</script>"""
+
+
+OUTER_BOX_JS = """<script>
+  // Boxes that are not inside another box get a darker border (CSS class rfp-outer);
+  // boxes inside boxes keep the light one.
+  const doc = window.parent.document, win = doc.defaultView;
+  if (!win.__rfpOuterWatch) {
+    win.__rfpOuterWatch = true;
+    let queued = false;
+    const mark = () => {
+      queued = false;
+      const boxes = [...doc.querySelectorAll('details, [data-testid="stVerticalBlock"]')]
+        .filter(e => parseFloat(win.getComputedStyle(e).borderTopWidth) > 0);
+      for (const e of boxes)
+        e.classList.toggle('rfp-outer', !boxes.some(o => o !== e && o.contains(e)));
+    };
+    const later = () => { if (!queued) { queued = true; win.setTimeout(mark, 150); } };
+    new win.MutationObserver(later).observe(doc.body, {childList: true, subtree: true});
+    later();
+  }
+</script>"""
+
+
+JUMP_JS = """<script>
+  // Scroll to a section (by its Review tick), opening it if collapsed; the tab fills in
+  // over a moment, so keep trying until the section is there.
+  const doc = window.parent.document, win = doc.defaultView;
+  let tries = 0, settled = 0;
+  (function go() {
+    const flag = doc.querySelector('.st-key-revflag_SLUG, .st-key-revinl_SLUG');
+    const m = doc.querySelector('[data-testid="stMain"]');
+    if (flag && m) {
+      let box = flag.closest('[data-testid="stExpander"]') || flag;
+      if (flag.className.includes('revinl_')) {  // a sub-section: its own bordered box
+        let e = flag.parentElement;
+        while (e && !(e.getAttribute('data-testid') === 'stVerticalBlock'
+                      && parseFloat(win.getComputedStyle(e).borderTopWidth) > 0)) e = e.parentElement;
+        if (e) box = e;
+      }
+      const det = flag.closest('details');
+      if (det && !det.open) det.querySelector('summary').click();
+      const cs = win.getComputedStyle(doc.documentElement);
+      const pinned = parseFloat(cs.getPropertyValue('--projhead-h') || 0)
+                   + parseFloat(cs.getPropertyValue('--tabbar-h') || 0) + 80;
+      const off = box.getBoundingClientRect().top - pinned;
+      if (Math.abs(off) >= 5) { settled = 0; m.scrollTo({top: m.scrollTop + off, behavior: 'instant'}); }
+      // the tab keeps filling in for a moment (and can jump back to the top), so keep the
+      // section in place for about 3 seconds
+      if (Math.abs(box.getBoundingClientRect().top - pinned) < 5) settled++;
+      if (settled >= 12 || ++tries >= 60) return;
+      win.setTimeout(go, 100);
+      return;
+    }
+    if (++tries < 50) win.setTimeout(go, 100);
+  })();
+</script>"""
+
+
+def review_slug(label: str) -> str:
+    return re.sub(r"\W", "_", label)
+
+
+def scroll_to_top_if_asked() -> None:
+    st.iframe(OUTER_BOX_JS, height=1)
+    jump = st.session_state.pop("jump_to", None)
+    if jump:
+        st.iframe(JUMP_JS.replace("SLUG", jump), height=1)
+        st.iframe(SCROLL_MEMORY_JS, height=1)
+        return
+    if st.session_state.pop("restore_scroll", False):
+        st.iframe(RESTORE_SCROLL_JS, height=1)
+        return
+    st.iframe(SCROLL_MEMORY_JS, height=1)
+    if st.session_state.pop("scroll_top", False):
+        st.iframe("""<script>
+          const doc = window.parent.document;
+          for (const el of [doc.querySelector('[data-testid="stMain"]'),
+                            doc.querySelector('section.main'), doc.scrollingElement]) {
+            if (el) el.scrollTo({top: 0, behavior: 'instant'});
+          }
+        </script>""", height=1)
+
+
+def item_label(item: str) -> str:
+    lines = item.splitlines()
+    extra = f"  (+{len(lines) - 1} sub-bullet{'s' if len(lines) > 2 else ''})" if len(lines) > 1 else ""
+    return lines[0] + extra
+
+
+def picker(lib: dict, section: str, widget_key: str) -> None:
+    """'Add from your list' and 'Save new lines to library' under a Scope box."""
+    items = lib["picklists"].setdefault(section, [])
+    pk = K(f"pick.{section}")
+    c1, c2, c3 = st.columns([4, 1, 2], vertical_alignment="bottom")
+    with c1:
+        st.multiselect(f"Add from your {section} list", items, key=pk, format_func=item_label,
+                       placeholder="Choose items")
+
+    def add():
+        cur = st.session_state.get(widget_key, "").rstrip()
+        have = {library._norm(i) for i in library.split_items(cur)}
+        new = [i for i in st.session_state.get(pk, []) if library._norm(i) not in have]
+        st.session_state[widget_key] = (cur + "\n" if cur and new else cur) + "\n".join(new)
+        st.session_state[pk] = []
+
+    def save_back():
+        new_items = library.split_items(st.session_state.get(widget_key, ""))
+        lib["picklists"][section], added = library.merge_items(items, new_items)
+        st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+        st.session_state.toast = (f"Added {added} item{'s' if added != 1 else ''} to your "
+                                  f"{section} list." if added else
+                                  f"Everything in this box is already in your {section} list.")
+
+    c2.button("Add", key=K(f"pick.{section}.add"), on_click=add,
+              disabled=not st.session_state.get(pk))
+    c3.button("Save to my list", key=K(f"pick.{section}.save"), on_click=save_back,
+              help=f"Adds any lines in this box that aren't in your {section} list yet.")
+
+
+@st.cache_data(max_entries=300, show_spinner=False)
+def photo_view(path: str, mtime: float, fit: bool, pos: int) -> tuple[bytes, str]:
+    """The photo as it prints (cropped to 4:3, small), and which way it is trimmed."""
+    del mtime  # only part of the cache key, so a replaced photo gets a fresh view
+    im = pages._cropped(Path(path), "fit" if fit else "center", pos=pos)
+    with Image.open(path) as raw:
+        w, h = ImageOps.exif_transpose(raw).size
+    im.thumbnail((640, 640))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=85)
+    return buf.getvalue(), pages.crop_direction(w, h)
+
+
+def qty_table(rows: list, name: str, lib: dict, section: str, installed: bool,
+              qty_required: bool, furniture: bool = False) -> None:
+    """Editable Qty | Item | Installed table (or Qty | Item | Details | OFE for
+    furniture), with the pick list underneath."""
+    import pandas as pd
+
+    vk = K(f"tbl.{name}.v")
+    v = st.session_state.get(vk, 0)
+    base_key = K(f"tbl.{name}.base.{v}")
+    if base_key not in st.session_state:  # the editor must start from the same rows each run
+        df = pd.DataFrame({
+            # text, not a number column: an empty number cell shows a grey "None"
+            "qty": pd.array([str(r["qty"]) if r.get("qty") else "" for r in rows], dtype="string"),
+            "item": pd.array([r.get("item", "") for r in rows], dtype="string"),
+        })
+        if installed:
+            df["installed"] = pd.array([bool(r.get("installed")) for r in rows], dtype="boolean")
+        if furniture:
+            df["details"] = pd.array([r.get("details", "") or "" for r in rows], dtype="string")
+            df["ofe"] = pd.array([bool(r.get("ofe")) for r in rows], dtype="boolean")
+        st.session_state[base_key] = df
+    cfg = {"qty": st.column_config.TextColumn("Qty", width=55, validate=r"^\s*\d*\s*$",
+                                              help="A whole number" + ("" if qty_required else " (optional)")),
+           "item": st.column_config.TextColumn("Item", width="large")}
+    if installed:
+        cfg["installed"] = st.column_config.CheckboxColumn("Installed?", width=80,
+                                                           help="Adds '(installed)' after the item")
+    if furniture:
+        cfg["details"] = st.column_config.TextColumn(
+            "Details", width="large", help="Options, finish, accessories. Separate them with ; "
+                                           "and each prints on its own line.")
+        cfg["ofe"] = st.column_config.CheckboxColumn("OFE", width=55,
+                                                     help="Owner furnished (provided by the college)")
+    edited = st.data_editor(st.session_state[base_key], key=K(f"tbl.{name}.ed.{v}"),
+                            num_rows="dynamic", width="stretch", column_config=cfg,
+                            hide_index=True)
+    new_rows = []
+    for rec in edited.to_dict("records"):
+        item = rec.get("item")
+        if item is None or pd.isna(item) or not str(item).strip():
+            continue
+        q = rec.get("qty")
+        q = None if q is None or pd.isna(q) else str(q).strip()
+        q = int(q) if q and q.isdigit() and int(q) > 0 else None
+        if qty_required and not q:
+            q = 1
+        row = {"qty": q, "item": str(item).strip()}
+        if installed:
+            inst = rec.get("installed")
+            row["installed"] = False if inst is None or pd.isna(inst) else bool(inst)
+        if furniture:
+            det, ofe = rec.get("details"), rec.get("ofe")
+            row["details"] = "" if det is None or pd.isna(det) else str(det).strip()
+            row["ofe"] = False if ofe is None or pd.isna(ofe) else bool(ofe)
+        new_rows.append(row)
+    rows[:] = new_rows
+    if not qty_required:
+        st.caption("Qty is optional here.")
+
+    items = lib["picklists"].setdefault(section, [])
+    pk = K(f"pick.{section}")
+    c1, c2, c3 = st.columns([4, 1, 2], vertical_alignment="bottom")
+    c1.multiselect(f"Add from your {section} list", items, key=pk, placeholder="Choose items",
+                   format_func=item_label)
+
+    def add():
+        have = {r["item"].lower() for r in rows}
+        for it in st.session_state.get(pk, []):
+            new = model.furniture_row(it) if furniture else {
+                "qty": 1 if qty_required else None, "item": it,
+                **({"installed": False} if installed else {})}
+            if new["item"].lower() not in have:
+                rows.append(new)
+        st.session_state[pk] = []
+        st.session_state[vk] = v + 1  # rebuild the table with the new rows
+
+    def save_back():
+        new = ([model.furniture_item_text(r) for r in rows] if furniture
+               else library.strip_qty([r["item"] for r in rows]))
+        lib["picklists"][section], added = library.merge_items(items, new)
+        st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+        st.session_state.toast = (f"Added {added} item{'s' if added != 1 else ''} to your "
+                                  f"{section} list." if added else
+                                  f"Everything in this table is already in your {section} list.")
+
+    c2.button("Add", key=K(f"pick.{section}.add"), on_click=add, disabled=not st.session_state.get(pk))
+    c3.button("Save to my list", key=K(f"pick.{section}.save"), on_click=save_back,
+              help=f"Adds any items in this table that aren't in your {section} list yet "
+                   "(without quantities).")
+
+
+def render_templates(lib: dict, root: Path) -> None:
+    """Settings > Templates: pick the default, delete ones you don't want."""
+    tpls = list_templates(root)
+    st.caption(f"Templates are saved in `{templates_dir(root)}`. Save a new one from an open "
+               "project with **💾 Save as template** in the sidebar. The default is chosen "
+               "automatically under New project > Start from.")
+    if not tpls:
+        st.info("No templates yet. New projects start from Blank.")
+        return
+    names = [p.name for p in tpls]
+    with st.container(border=True):
+        st.markdown("##### Default Template")
+        cur = lib.get("default_template") or ""
+        opts = ["(none: start from Blank)"] + names
+        k = f"tpl_default_{st.session_state.get('lib_gen', 0)}"
+        if k not in st.session_state:
+            st.session_state[k] = cur if cur in names else opts[0]
+        choice = st.radio("Default template", opts, key=k, label_visibility="collapsed")
+        lib["default_template"] = "" if choice == opts[0] else choice
+    with st.container(border=True):
+        st.markdown("##### Edit a Template")
+        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+        to_edit = c1.selectbox("Template", names, key="tpl_edit_pick", index=None,
+                               placeholder="Choose a template to edit")
+
+        def start_edit(name=to_edit):
+            open_project(templates_dir(root) / name)
+            st.session_state.page = "project"
+            st.session_state.main_tabs = TAB_LABELS[0]
+
+        c2.button("✏️ Edit template", disabled=not to_edit, on_click=start_edit,
+                  help="Opens the template in the normal tabs. Changes save straight into the "
+                       "template. Projects already made from it are not affected.")
+    with st.container(border=True):
+        st.markdown("##### Delete a Template")
+        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+        victim = c1.selectbox("Template", names, key="tpl_victim", index=None,
+                              placeholder="Choose a template to delete")
+        if victim:
+            if st.session_state.get("tpl_confirm") != victim:
+                c2.button("Delete template", on_click=lambda: st.session_state.__setitem__(
+                    "tpl_confirm", victim))
+            else:
+                st.warning(f"Delete the template '{victim}' completely? Projects already made from "
+                           "it are not affected. This can't be undone.")
+                a, b, _ = st.columns([2, 1, 3])
+
+                def do_delete(name=victim):
+                    shutil.rmtree(templates_dir(root) / name, ignore_errors=True)
+                    if lib.get("default_template") == name:
+                        lib["default_template"] = ""
+                    st.session_state.tpl_confirm = None
+                    st.session_state.tpl_victim = None
+                    st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+                    st.session_state.toast = f"Deleted template '{name}'."
+
+                a.button("Yes, delete", type="primary", on_click=do_delete)
+                b.button("Cancel", on_click=lambda: st.session_state.__setitem__("tpl_confirm", None))
+
+
+STICKY_JS = """
+<style>
+  [data-testid="stLayoutWrapper"]:has(> .st-key-projhead),
+  [data-testid="stLayoutWrapper"]:has(> .st-key-libhead) {
+    position: sticky; top: 3.75rem; z-index: 90;
+    background: var(--app-bg, #fff); padding-bottom: .4rem;
+    box-shadow: 0 -3.75rem 0 var(--app-bg, #fff);  /* covers the strip above it too */
+  }
+  /* smaller tips on the Timeline and Details tabs */
+  .st-key-main_tabs [role="tabpanel"][id$="-tabpanel-1"] [data-testid="stAlert"] p,
+  .st-key-main_tabs [role="tabpanel"][id$="-tabpanel-2"] [data-testid="stAlert"] p {
+    font-size: 0.85rem !important; }
+  /* photo cards: small nudge/move buttons that fit narrow columns */
+  [class*="st-key-photocard_"] button { padding: 0 .35rem !important; min-width: 0 !important; }
+  [class*="st-key-photocard_"] button p { font-size: 1.1rem; line-height: 1; }
+  [class*="st-key-photocard_"] [data-testid="stHorizontalBlock"]:has(.stSlider) { gap: .3rem !important; }
+  [class*="st-key-photocard_"] [data-testid="stHorizontalBlock"]:has(.stSlider) > [data-testid="stColumn"]:nth-child(2) {
+    flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
+  [class*="st-key-photocard_"] [data-testid="stHorizontalBlock"]:has(.stSlider) > [data-testid="stColumn"]:not(:nth-child(2)) {
+    flex: 0 0 auto !important; width: auto !important; }
+  [class*="st-key-photocard_"] .stSlider [data-baseweb="slider"] { padding-left: .4rem; padding-right: .4rem; }
+  .st-key-projhead { gap: .2rem !important; }
+  .st-key-projhead h2 { font-size: 1.75rem !important; padding: .4rem 0 .1rem !important; }
+  .st-key-projhead [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+  .st-key-projhead [data-testid="stMarkdownContainer"] p { margin: 0; line-height: 1.5; }
+  .st-key-main_tabs [role="tablist"], .st-key-libtabs [role="tablist"],
+  .st-key-pl_tabs [role="tablist"] {
+    position: sticky; top: calc(3.75rem + var(--projhead-h, 0px)); z-index: 89;
+    background: var(--app-bg, #fff);
+  }
+  .st-key-libhead { gap: .2rem !important; }
+  .st-key-libhead h2 { font-size: 1.75rem !important; padding: .4rem 0 .6rem !important; }
+  /* invisible helper scripts and styles take no room (else each adds a gap) */
+  [data-testid="stElementContainer"]:has(> iframe.stIFrame),
+  [data-testid="stElementContainer"]:has(> .stHtml):not(:has(> .stHtml > :not(style, script))) {
+    display: none !important; }
+  /* boxed tabs: each tab a light outlined tab, the open one outlined in the accent color */
+  [data-testid="stTabs"] [role="tablist"] { gap: .4rem !important; }
+  [data-testid="stTabs"] [role="tab"] {
+    border: 1px solid rgba(128,128,128,.4) !important; border-bottom: none !important;
+    border-radius: .5rem .5rem 0 0; padding: .35rem 1rem !important;
+    background: rgba(128,128,128,.07);
+  }
+  [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+    background: var(--rfp-primary, #1F3864); border-color: var(--rfp-primary, #1F3864) !important;
+    color: var(--rfp-on-primary, #fff) !important;
+  }
+  [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { color: var(--rfp-on-primary, #fff) !important; }
+  [data-testid="stTabs"] [data-baseweb="tab-highlight"] { display: none !important; }
+  [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { font-weight: 700; }
+</style>
+<script>
+(function () {
+  const doc = window.parent && window.parent.document ? window.parent.document : document;
+  if (doc.defaultView.__projheadWatch) return;
+  doc.defaultView.__projheadWatch = true;
+  const root = doc.documentElement, win = doc.defaultView;
+  function update() {
+    const app = doc.querySelector('.stApp');
+    if (app) {
+      const bg = getComputedStyle(app).backgroundColor;
+      root.style.setProperty('--app-bg', bg);
+      const m = bg.match(/\\d+/g) || [255, 255, 255];
+      const lum = 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2];
+      // dimmed background behind the Defaults / Pick Lists / Settings card
+      root.style.setProperty('--rfp-backdrop', lum > 128 ? '#C9CFD8' : '#05070A');
+      // open tab fill = the theme's primary color (as config.toml), like a selected button
+      root.style.setProperty('--rfp-primary', lum > 128 ? '#1F3864' : '#8FB3E8');
+      root.style.setProperty('--rfp-on-primary', lum > 128 ? '#FFFFFF' : '#0E1117');
+      root.style.setProperty('--rfp-red', lum > 128 ? '#C62828' : '#FF8A80');
+    }
+    const h = doc.querySelector('.st-key-projhead, .st-key-libhead');
+    const t = doc.querySelector('.st-key-main_tabs [role="tablist"], .st-key-libtabs [role="tablist"]');
+    root.style.setProperty('--projhead-h', (h ? h.offsetHeight : 0) + 'px');
+    const pv = doc.querySelector('div[data-testid="stColumn"]:has(.pv-anchor)');
+    const form = pv ? pv.previousElementSibling : null;
+    const handle = doc.getElementById('rfp-pv-handle');
+    if (pv && form) {
+      // a width you dragged the divider to (fraction of the row for the form), if any
+      const frac = parseFloat(win.localStorage.getItem('rfpPvFrac') || '0');
+      if (frac) {
+        form.style.setProperty('flex', frac + ' 1 0%', 'important');
+        pv.style.setProperty('flex', (1 - frac) + ' 1 0%', 'important');
+        for (const c of [form, pv]) {
+          c.style.setProperty('width', 'auto', 'important');
+          c.style.setProperty('min-width', '0', 'important');
+        }
+      } else {
+        for (const c of [form, pv]) {
+          c.style.removeProperty('flex'); c.style.removeProperty('width'); c.style.removeProperty('min-width');
+        }
+      }
+      const r = pv.getBoundingClientRect(), fr = form.getBoundingClientRect();
+      const main = doc.querySelector('[data-testid="stMain"]');
+      const gap = Math.max(8, (r.left - fr.right) / 2);  // half the space between them
+      // while a tab is being built its columns can measure near 0: keep the last good sizes
+      if (fr.width > 300 && r.width > 150) {
+        root.style.setProperty('--pv-left', (r.left - gap) + 'px');
+        root.style.setProperty('--pv-width', ((main ? main.getBoundingClientRect().left + main.clientWidth : r.right + 40) - r.left + gap) + 'px');
+        root.style.setProperty('--pv-form-w', fr.width + 'px');
+        if (handle) { handle.style.display = 'block'; handle.style.left = (r.left - gap - 5) + 'px'; }
+      }
+    } else if (handle) {
+      handle.style.display = 'none';
+    }
+    root.style.setProperty('--tabbar-h', (t ? t.offsetHeight : 0) + 'px');
+  }
+  // Drag the line between the form and the preview to resize them; double-click to reset.
+  const handle = doc.createElement('div');
+  handle.id = 'rfp-pv-handle';
+  handle.title = 'Drag to resize; double-click to reset';
+  handle.style.cssText = 'position:fixed;top:3.75rem;bottom:0;width:10px;cursor:col-resize;' +
+                         'z-index:96;display:none;';
+  doc.body.appendChild(handle);
+  handle.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    doc.body.style.userSelect = 'none';
+    const move = (ev) => {
+      const pv = doc.querySelector('div[data-testid="stColumn"]:has(.pv-anchor)');
+      const row = pv ? pv.parentElement : null;
+      if (!row) return;
+      const rr = row.getBoundingClientRect();
+      const f = Math.min(0.7, Math.max(0.3, (ev.clientX - rr.left) / rr.width));
+      win.localStorage.setItem('rfpPvFrac', f.toFixed(3));
+      update();
+    };
+    const up = () => {
+      doc.removeEventListener('mousemove', move);
+      doc.removeEventListener('mouseup', up);
+      doc.body.style.userSelect = '';
+    };
+    doc.addEventListener('mousemove', move);
+    doc.addEventListener('mouseup', up);
+  });
+  handle.addEventListener('dblclick', () => { win.localStorage.removeItem('rfpPvFrac'); update(); });
+  // A tab switch changes thousands of elements; measure at most once per screen refresh.
+  let queued = false;
+  const schedule = () => {
+    if (queued) return;
+    queued = true;
+    win.requestAnimationFrame(() => { queued = false; update(); });
+  };
+  new MutationObserver(schedule).observe(doc.body, {childList: true, subtree: true});
+  doc.defaultView.addEventListener('resize', schedule);
+  doc.defaultView.setInterval(schedule, 700);  // a light/dark switch changes no elements, so poll too
+  update();
+})();
+</script>
+"""
+
+
+PANEL_CSS = """<style>
+  /* boxes that hold other boxes: a slightly darker border (marked by OUTER_BOX_JS) */
+  .rfp-outer { border-color: color-mix(in srgb, currentColor 42%, transparent) !important; }
+  div[data-testid="stExpander"]:has(.room-anchor) > details > summary p {
+    font-size: 1.25rem; font-weight: 700;
+  }
+  /* one size for every section header (subheaders, box headers, panel headers) */
+  [data-testid="stMainBlockContainer"] h3, [data-testid="stMainBlockContainer"] h5 {
+    font-size: 1.25rem !important; font-weight: 600 !important;
+  }
+  /* section restore buttons: small, and in the panel's header bar */
+  div[data-testid="stExpander"]:has(.room-anchor) { position: relative; }
+  div[data-testid="stElementContainer"]:has(> div .room-anchor),
+  div[data-testid="stElementContainer"]:has(.room-anchor) { display: none; }
+  div[class*="st-key-rsthead_"],
+  div[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-rsthead_"]) {
+    position: absolute !important; top: 7px; right: 12px; width: auto !important; z-index: 5;
+  }
+  div[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-rsthead_"]) > div { position: static !important; }
+  /* 'Review' tick: small, in the panel's header bar left of the restore button */
+  div[class*="st-key-revflag_"],
+  div[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-revflag_"]) {
+    position: absolute !important; top: 10px; right: 72px; width: auto !important; z-index: 5;
+  }
+  div[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-revflag_"]) > div { position: static !important; }
+  div[class*="st-key-revflag_"] label p, div[class*="st-key-revinl_"] label p {
+    font-size: .8rem; color: var(--rfp-red, #C62828); }
+  div[class*="st-key-revinl_"] { align-items: flex-end; }
+  div[class*="st-key-revinl_"] label p { white-space: nowrap; }
+  .st-key-reviewbox { background: rgba(255, 43, 43, .09); border-radius: .5rem;
+    padding: .9rem 1rem .6rem; gap: .1rem !important; color: var(--rfp-red, #C62828); }
+  .st-key-reviewbox button { color: var(--rfp-red, #C62828) !important; justify-content: flex-start; min-height: 1.8rem; }
+  .st-key-reviewbox button:hover { text-decoration: underline; }
+  div[class*="st-key-rstbtn_"] button {
+    min-height: 1.75rem; height: 1.75rem; padding: 0 0.45rem; font-size: 0.8rem;
+  }
+</style>"""
+
+
+BULLETS_TIP = ("**How bullets work:** each line is one bullet; you don't type the bullet "
+                "symbol. Start a line with **-** to make it a sub-bullet of the line above "
+                "(**--** for a third level). Empty sections are left out of the packet.  \n"
+                "**Fill-ins:** {rooms}, {title}, {year}, {fy}, {building}, {building_short}, {quote}, {install} and {handover} "
+                "are replaced with this project's details ({fy} is the fiscal-year folder, "
+                "blank if none).")
+TABLE_TIP = ("**Tables (Furniture, OFE, Deinstallation):** click a cell to edit. Add a row at "
+             "the bottom; to delete, select rows on the left and press Delete (or the trash icon).")
+DATES_TIP = ("**Dates:** type any wording (e.g. October 2026, 5/17/2027), or leave TBD. Linked "
+             "dates fill in from the date they follow until you type over them. Turn on "
+             "'Edit bullets' to change a milestone's text.")
+DATE_HELP = "Type any wording, e.g. May 17, 2027 or Summer 2027."
+
+
+def tip(text: str, icon: str = "💡") -> None:
+    """A blue how-to box, hidden when tips are turned off in Settings > General."""
+    if LIB["general"].get("show_tips", True):
+        st.info(text, icon=icon)
+
+
+LIB_CARD_CSS = """<style>
+  .stMain, header[data-testid="stHeader"] { background: var(--rfp-backdrop, #C9CFD8) !important; }
+  .stMain .block-container {
+    background: var(--app-bg, #fff); border-radius: 14px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, .3);
+    max-width: 1100px !important; margin: calc(3.75rem + 1rem) auto 2rem !important;
+    padding: 1.25rem 2.5rem 3rem !important;
+  }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-libhead) {
+    box-shadow: none !important; padding: .6rem 0 1rem !important; }
+  /* tabs sit just under the pinned title line (incl. its bottom padding), not under it */
+  .st-key-libtabs [role="tablist"], .st-key-pl_tabs [role="tablist"] {
+    top: calc(3.75rem + var(--projhead-h, 0px) + 1.6rem) !important; }
+  .st-key-libhead [data-testid="stColumn"]:last-child { display: flex; justify-content: flex-end; }
+  .st-key-libhead [data-testid="stColumn"]:last-child [data-testid="stElementContainer"] { width: auto !important; }
+</style>"""
+
+
+def render_library(lib: dict, root: Path, mode: str = "settings") -> None:
+    """⚙️ Settings (mode "settings") or 📝 Defaults (mode "defaults"); both edit library.yaml."""
+    import pandas as pd
+    st.html(PANEL_CSS)
+    if mode == "defaults":
+        title = "📝 Defaults"
+        cap = (f"The wording new projects start with, saved automatically to "
+               f"`{root / library.LIB_FILE}` so it travels with your projects. To pull it into "
+               "an existing project, use a section's ↩️ button and pick Defaults.")
+    elif mode == "picklists":
+        title = "📋 Pick Lists"
+        cap = (f"Saved automatically to `{root / library.LIB_FILE}`. Changes show up in "
+               "every project right away.")
+    else:
+        title = "⚙️ Settings"
+        cap = (f"How the builder works on this PC and for your projects, saved automatically "
+               f"to `{root / library.LIB_FILE}`.")
+    # title and Back button stay pinned at the top while scrolling, like a project's header
+    # shown as a card over a dimmed background, so these pages read as separate windows
+    st.html(LIB_CARD_CSS)
+    # title and Back button (one line) stay pinned at the top while scrolling, with the tabs
+    with st.container(key="libhead"):
+        h1, h2 = st.columns([4, 1], vertical_alignment="center")
+        h1.header(title)
+        back = h2.button("← Back to project" if st.session_state.get("folder") else "← Back")
+    st.html(STICKY_JS, unsafe_allow_javascript=True)
+    scroll_to_top_if_asked()
+    st.caption(cap)
+    if back:
+        st.session_state.page = "project"
+        if st.session_state.get("return_tab") in TAB_LABELS:  # same tab and spot as before
+            st.session_state.main_tabs = st.session_state.return_tab
+            st.session_state.restore_scroll = True
+        # The project's boxes weren't on screen here, so Streamlit dropped their state;
+        # fresh keys make them reload from the project instead of coming back empty.
+        st.session_state.gen = st.session_state.get("gen", 0) + 1
+        st.rerun()
+    LK = lambda n: f"lib{st.session_state.get('lib_gen', 0)}:{n}"  # noqa: E731
+
+    def lfield(obj, key, label, name, area=False, height=None, help=None):
+        return _bound(LK(name), label, lambda: obj.get(key, ""),
+                      lambda v: obj.__setitem__(key, v), area, height, help)
+
+    def restructure(fn, *args):
+        fn(*args)
+        st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+
+    PICK_KEYS = ("picklists", "building_short")
+
+    def reset_box(kind: str) -> None:
+        """Reset the default wording (kind "wording") or the pick lists (kind "picklists")."""
+        what = "pick lists" if kind == "picklists" else "default wording"
+        ck = f"confirm_reset_{kind}"
+
+        def do_reset():
+            fresh = library.default_library(templates_dir(root))
+            for k, v in fresh.items():
+                if (k in PICK_KEYS) == (kind == "picklists") and k != "default_template":
+                    if k == "general":  # only the wording part of general; app settings stay
+                        for gk in ("org", "cover_line", "site_walk", "submission_on",
+                                   "timeline_note_rough", "timeline_note_firm") + tuple(
+                                       f"contact_{f}" for f in ("name", "title", "email", "phone", "notes")):
+                            lib["general"][gk] = v.get(gk, "")
+                    else:
+                        lib[k] = v
+            st.session_state[ck] = False
+            st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+            st.session_state.toast = f"The {what} were reset to the built-in starting versions."
+
+        with st.container(border=True):
+            st.markdown("##### Reset " + ("Pick Lists" if kind == "picklists" else "Defaults"))
+            st.caption(f"Replaces all your {what} with the built-in starting versions. "
+                       "Your projects are not changed.")
+            if not st.session_state.get(ck):
+                st.button(f"Reset {what} to built-in", key=f"reset_{kind}",
+                          on_click=lambda: st.session_state.__setitem__(ck, True))
+            else:
+                st.warning(f"Are you sure? Everything you've added or changed in the {what} will "
+                           "be replaced. This can't be undone.")
+                a, b, _ = st.columns([2, 1, 3])
+                a.button("Yes, reset", type="primary", key=f"reset_{kind}_yes", on_click=do_reset)
+                b.button("Cancel", key=f"reset_{kind}_no",
+                         on_click=lambda: st.session_state.__setitem__(ck, False))
+
+    # grouped like the project tabs: Project (cover), Timeline, Details
+    if mode == "defaults":  # what new projects start with
+        with st.container(key="libtabs"):
+            tP, t4, tD = st.tabs(["Project", "Timeline", "Details"])
+        t5 = t6 = tF = t1 = None
+    elif mode == "picklists":
+        t1 = st.container()
+        t5 = t6 = tF = tP = t4 = tD = None
+    else:  # how the app works
+        with st.container(key="libtabs"):
+            t5, t6, tF = st.tabs(["General", "Templates", "Files"])
+        tP = t4 = tD = t1 = None
+
+    def spanel(title):  # a plain bordered box with a small header, like the rest of these pages
+        box = st.container(border=True)
+        box.markdown(f"##### {title}")
+        return box
+    if t6 is not None:
+        with t6:
+            render_templates(lib, root)
+    if tF is not None:
+        with tF:
+            render_saved_files()
+    if t1 is not None:
+        with t1:
+
+            def _pl_switched():  # rebuild the table from the saved list, so no edit is lost
+                st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+            pl_tabs = st.tabs(library.PICK_SECTIONS, key="pl_tabs", on_change=_pl_switched)
+            sec = next((s_ for s_, t_ in zip(library.PICK_SECTIONS, pl_tabs) if t_.open),
+                       library.PICK_SECTIONS[0])
+            with pl_tabs[library.PICK_SECTIONS.index(sec)]:  # only the open list is drawn
+                tip("These feed the 'Add from your list' pickers on the Details tab (Buildings feeds "
+                    "the Building dropdowns on the Project and Rooms tabs). Click an item "
+                    "to fix its wording, or type a new one in the empty row at the bottom. Tick items "
+                    "to move them up or down or to delete them.")
+                items = lib["picklists"].setdefault(sec, [])
+                is_bld = sec == "Buildings"
+                shorts = lib.setdefault("building_short", {}) if is_bld else None
+                base_key = LK(f"pl.{sec}.base")
+                if base_key not in st.session_state:
+                    st.session_state[base_key] = pick_df(items, [False] * len(items), shorts)
+                cfg = {"item": st.column_config.TextColumn("Building" if is_bld else f"{sec} item",
+                                                           width="large"),
+                       "delete": st.column_config.CheckboxColumn("Select", width=84, pinned=True)}
+                if is_bld:
+                    cfg["short"] = st.column_config.TextColumn(
+                        "Short name (optional)", width="small",
+                        help="Used in the page headers and {building}, e.g. SCI. Blank uses the full name.")
+                edited = st.data_editor(
+                    st.session_state[base_key], key=LK(f"pl.{sec}.ed"), num_rows="dynamic",
+                    hide_index=True, width="stretch",
+                    height="content",
+                    column_order=("delete", "item", "short") if is_bld else ("delete", "item"),
+                    column_config=cfg)
+
+                def _txt(v):
+                    return "" if v is None or (not isinstance(v, str) and pd.isna(v)) else str(v)
+                # the empty row at the bottom adds an item, like the tables on the Details tab
+                recs = [{"item": _txt(r.get("item")).strip(), "delete": _txt(r.get("delete")) == "True",
+                         "short": _txt(r.get("short")).strip()} for r in edited.to_dict("records")]
+                new_items = [r["item"] for r in recs if r["item"]]
+                if sec in library.QTY_SECTIONS:
+                    new_items = library.strip_qty(new_items)
+                lib["picklists"][sec] = new_items
+                if is_bld:
+                    lib["building_short"] = {r["item"]: r["short"] for r in recs if r["item"] and r["short"]}
+                chosen = [r for r in recs if r["delete"]]
+
+                def pl_move(delta, sec=sec, recs=recs):
+                    its, sel = move_selected([str(r["item"]) for r in recs],
+                                             [bool(r["delete"]) for r in recs], delta)
+                    lib["picklists"][sec] = [x for x in its if x.strip()]
+                    st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+                    st.session_state[LK(f"pl.{sec}.base")] = pick_df(
+                        its, sel, lib.get("building_short", {}) if sec == "Buildings" else None)
+
+                b1, b2, b3, _ = st.columns([1, 1, 2, 3])
+                b1.button("↑", disabled=not chosen, on_click=pl_move, args=(-1,),
+                          help="Move the ticked items up one place")
+                b2.button("↓", disabled=not chosen, on_click=pl_move, args=(1,),
+                          help="Move the ticked items down one place")
+                if b3.button(f"🗑 Delete selected ({len(chosen)})", disabled=not chosen, type="primary"):
+                    lib["picklists"][sec] = [str(r["item"]) for r in recs if not r["delete"] and r["item"]]
+                    st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+                    st.session_state.toast = f"Deleted {len(chosen)} item(s) from your {sec} list."
+                    save_library_if_changed()
+                    st.rerun()
+                with st.expander("Paste several at once"), \
+                        st.form(LK(f"pl.{sec}.addform"), clear_on_submit=True, border=False):
+                    hint = ("One item per line, without quantities." if sec in library.QTY_SECTIONS else
+                            "One building per line. Add its short name after a |, like "
+                            "Science Building | SCI, or fill it in the table." if sec == "Buildings"
+                            else "One item per line. Lines starting with - under an item become its "
+                            "sub-bullets.")
+                    st.caption(hint)
+                    new_text = st.text_area(f"Add to the {sec} list", height=100)
+                    if st.form_submit_button("Add to list"):
+                        new = library.split_items(new_text)
+                        if sec in library.QTY_SECTIONS:
+                            new = library.strip_qty(new)
+                        lib["picklists"][sec], added = library.merge_items(lib["picklists"][sec], new)
+                        if sec == "Buildings":
+                            library.split_buildings(lib)  # 'Name | SCI' -> name + short name
+                        st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+                        st.session_state.toast = f"Added {added} item(s) to your {sec} list."
+                        save_library_if_changed()
+                        st.rerun()
+    if tD is not None:
+        with tD:
+            st.caption("Wording for the Details tab of new projects.")
+            with spanel("Control Wording"):
+                st.caption("Named versions of the Control box. New projects start with the first one; "
+                           "the Details tab lets you swap to any of them.")
+                presets = lib["control_presets"]
+                for i, pr in enumerate(list(presets)):
+                    with st.container(border=True):
+                        lfield(pr, "name", "Name", f"cp.{i}.name")
+                        lfield(pr, "text", "Wording", f"cp.{i}.text", area=True, height=170)
+                        a, d, b, c = st.columns([1, 1, 1, 3])
+                        a.button("↑", key=LK(f"cp.{i}.up"), on_click=restructure,
+                                 args=(move, presets, i, -1), help="Move up (the top one is the default)")
+                        d.button("↓", key=LK(f"cp.{i}.dn"), on_click=restructure,
+                                 args=(move, presets, i, 1), help="Move down")
+                        b.button("✕", key=LK(f"cp.{i}.rm"), on_click=restructure,
+                                 args=(lambda lst, j: lst.pop(j), presets, i), help="Delete")
+
+                def add_preset():
+                    presets.append({"name": "New wording", "text": ""})
+                    st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+
+                st.button("➕ Add wording", on_click=add_preset)
+            with spanel("Default Deliverables"):
+                tip("**Fill-ins:** {rooms}, {title}, {year}, {fy}, {building}, {building_short}, "
+                    "{quote}, {install} and {handover} are replaced with each project's details.",
+                    icon="✏️")
+                lfield(lib, "deliverables", "Deliverables", "deliv", area=True, height=200)
+            with spanel("Standard Notes"):
+                tip("Tick 'On by default' for notes new projects should start with. Add rows at "
+                    "the bottom; tick Select to move notes up or down, or select rows on the left "
+                    "and press Delete to remove them.")
+                base_key = LK("notes_base")
+                if base_key not in st.session_state:  # the table must start from the same rows each run
+                    st.session_state[base_key] = pd.DataFrame(
+                        [dict(n, sel=False) for n in lib["notes"]] or
+                        [{"text": "", "default_on": False, "sel": False}])
+                edited = st.data_editor(st.session_state[base_key], num_rows="dynamic", key=LK("notes"),
+                                        width="stretch", column_order=("sel", "text", "default_on"),
+                                        column_config={
+                                            "sel": st.column_config.CheckboxColumn("Select", width=84,
+                                                                                   pinned=True),
+                                            "text": st.column_config.TextColumn("Note", width="large"),
+                                            "default_on": st.column_config.CheckboxColumn("On by default",
+                                                                                          width=110)})
+                nrecs = [r for r in edited.to_dict("records")
+                         if r.get("text") is not None and str(r["text"]).strip() and str(r["text"]) != "nan"]
+                lib["notes"] = [{"text": str(r["text"]).strip(), "default_on": bool(r["default_on"])}
+                                for r in nrecs]
+                nsel = [bool(r.get("sel")) for r in nrecs]
+
+                def notes_move(delta, nrecs=nrecs, nsel=nsel):
+                    rows, sel = move_selected([{"text": str(r["text"]).strip(),
+                                                "default_on": bool(r["default_on"])} for r in nrecs],
+                                              nsel, delta)
+                    lib["notes"] = rows
+                    st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+                    st.session_state[LK("notes_base")] = pd.DataFrame(
+                        [dict(r, sel=x) for r, x in zip(rows, sel)])
+
+                b1, b2, _ = st.columns([1, 1, 5])
+                b1.button("↑", key="notes_up", disabled=not any(nsel), on_click=notes_move, args=(-1,),
+                           help="Move the ticked notes up one place")
+                b2.button("↓", key="notes_dn", disabled=not any(nsel), on_click=notes_move, args=(1,),
+                           help="Move the ticked notes down one place")
+    if t4 is not None:
+        with t4:
+            tip("Milestone names and bullets new projects start with. Dates you type here "
+                "become the starting dates (usually leave TBD). Linked dates (quote, "
+                "handover, closure) follow the date they come from.")
+            with st.container(border=True):
+                st.markdown("##### Timeline Notes")
+                st.caption("Printed under the timeline; used by every project.")
+                lfield(lib["general"], "timeline_note_rough", "Note when all dates are estimates",
+                       "g.nr")
+                lfield(lib["general"], "timeline_note_firm",
+                       "Note when the installation window is firm", "g.nf")
+            for pi, ph in enumerate(lib["timeline"]):
+                with spanel(ph["phase"]):
+                    for mi, m in enumerate(ph["milestones"]):
+                        with st.container(border=True):
+                            c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+                            with c1:
+                                lfield(m, "title", "Milestone name", f"tl.{pi}.{mi}.title")
+                            with c2:
+                                if m.get("key") in model.RANGE_KEYS:
+                                    a_, b_ = st.columns(2)
+                                    with a_:
+                                        lfield(m, "start", "Starts", f"tl.{pi}.{mi}.start")
+                                    with b_:
+                                        lfield(m, "end", "Ends", f"tl.{pi}.{mi}.end")
+                                elif m.get("key") in model.LINKED:
+                                    st.caption(f"🔗 Date follows {model.LINK_HELP[m['key']]}.")
+                                else:
+                                    lfield(m, "date", "Starting date", f"tl.{pi}.{mi}.date")
+                            if m.get("key"):
+                                hints = lib.setdefault("timeline_hints", {})
+                                _bound(LK(f"tl.{pi}.{mi}.hint"), "Typical-time hint (shown under the date)",
+                                       lambda k=m["key"]: hints.get(k, ""),
+                                       lambda v, k=m["key"]: hints.__setitem__(k, v))
+                            if st.toggle(f"Edit bullets ({len(m.get('bullets', []))})",
+                                         key=LK(f"tl.{pi}.{mi}.bt")):
+                                _bound(LK(f"tl.{pi}.{mi}.b"), "Bullets",
+                                       lambda m=m: "\n".join(m.get("bullets", [])),
+                                       lambda v, m=m: m.__setitem__(
+                                           "bullets", [x for x in v.splitlines() if x.strip()]),
+                                       area=True, height=120, label_visibility="collapsed")
+    if t5 is not None:
+        with t5:
+            g = lib["general"]
+            with st.container(border=True):
+                st.markdown("##### Default Data Folder")
+                st.caption("The folder the builder opens when it starts on this PC. Leave blank to use "
+                           "the data folder inside the builder. A folder inside the builder's own "
+                           "folder is saved as a relative location (e.g. data), so it still works "
+                           "if the builder is moved; other folders are saved in full.")
+                sett = load_settings()
+                dk = "settings_default_root"
+                if dk not in st.session_state:
+                    st.session_state[dk] = sett.get("root") or ""
+                c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
+                c1.text_input("Default data folder", key=dk, placeholder=str(DEFAULT_ROOT),
+                              label_visibility="collapsed")
+
+                def use_current():
+                    st.session_state[dk] = stored_folder(str(root))
+
+                c2.button("Use current folder", on_click=use_current)
+                val = st.session_state[dk].strip()
+                if val and stored_folder(val) != val:  # typed a full path inside the builder
+                    val = stored_folder(val)
+                if val and not Path(val).expanduser().is_absolute():
+                    st.caption(f"Inside the builder: `{real_folder(val)}`")
+                if val and not real_folder(val).is_dir():
+                    st.warning("That folder doesn't exist on this PC yet; it will be created when used.")
+                if (val or None) != sett.get("root"):
+                    sett["root"] = val or None
+                    save_settings(sett)
+            with st.container(border=True):
+                st.markdown("##### Packet Look")
+                ak = LK("g.accent")
+                if ak not in st.session_state:
+                    st.session_state[ak] = g.get("accent") or "#1F3864"
+                c1, c2 = st.columns([1, 3], vertical_alignment="bottom")
+                g["accent"] = c1.color_picker("Accent color", key=ak,
+                                              help="Headings, header lines and table header bands.")
+
+                def reset_accent():
+                    st.session_state[ak] = "#1F3864"
+
+                c2.button("Back to navy (#1F3864)", on_click=reset_accent)
+                lfield(g, "name_pattern", "Output file name pattern", "g.pattern",
+                       help="Use {year}, {title}, {rooms}, {building} (short codes) and {fy} (the fiscal-year folder). Parts that "
+                            "are empty are left out along with their dash. A project's own file name "
+                            "on the Build tab still wins.")
+                if not (g.get("name_pattern") or "").strip():
+                    g["name_pattern"] = model.NAME_PATTERN_DEFAULT
+                st.caption("Example with this pattern: " + model.default_output_name(
+                    {"project": {"year": "2027", "title": "Hyflex Classroom Upgrade", "fy": "FY28",
+                                 "room_list": ["R101"]}, "rooms": []}, g["name_pattern"]))
+            with st.container(border=True):
+                st.markdown("##### Room Photos")
+                k = LK("g.nudge_step")
+                if k not in st.session_state:
+                    st.session_state[k] = int(g.get("nudge_step", 1))
+                c1, c2 = st.columns(2)
+                pk_ = LK("g.photos_per_page")
+                if pk_ not in st.session_state:
+                    st.session_state[pk_] = str(g.get("photos_per_page") or "4")
+                g["photos_per_page"] = c1.selectbox(
+                    "Photos per page for new rooms", ["4", "6", "2"], key=pk_,
+                    format_func={"4": "4 (2 x 2)", "6": "6 (2 x 3, smaller)",
+                                 "2": "2 (large, for details)"}.get,
+                    help="What a new room starts with. Each room can still be changed on the "
+                         "Rooms tab.")
+                g["nudge_step"] = int(c2.number_input(
+                    "Position arrow step", min_value=1, max_value=25, step=1, key=k,
+                    help="How far one click of the ‹ › arrows beside a photo's Position slider "
+                         "moves it (the slider runs 0 to 100)."))
+            with st.container(border=True):
+                st.markdown("##### Tips")
+                tk = LK("g.show_tips")
+                if tk not in st.session_state:
+                    st.session_state[tk] = bool(g.get("show_tips", True))
+                g["show_tips"] = st.toggle(
+                    "Show the blue how-to tips", key=tk,
+                    help="The blue how-to boxes on the project tabs, Defaults and Pick Lists. "
+                         "Hover tips (ⓘ) always stay.")
+            with st.container(border=True):
+                st.markdown("##### Project Backups")
+                st.caption("Each project keeps copies of its project file in a backups folder, so a "
+                           "mistake can be undone by copying one back.")
+                c1, c2 = st.columns(2)
+                for col, key, label, lo, hi, dflt, hlp in (
+                        (c1, "backup_every", "Minutes between backups", 0, 1440, 10,
+                         "0 saves a backup on every change."),
+                        (c2, "backup_keep", "Backups to keep per project", 0, 500, 30,
+                         "0 turns backups off (restore from template still saves one first).")):
+                    k = LK("g." + key)
+                    if k not in st.session_state:
+                        st.session_state[k] = int(g.get(key, dflt))
+                    g[key] = int(col.number_input(label, min_value=lo, max_value=hi, step=1, key=k,
+                                                  help=hlp))
+    if tP is not None:
+        with tP:
+            g = lib["general"]
+            st.caption("Wording for the cover page of new projects.")
+            with st.container(border=True):
+                st.markdown("##### Cover Page")
+
+                def gbool(key, label, name):
+                    k = LK(name)
+                    if k not in st.session_state:
+                        st.session_state[k] = bool(g.get(key))
+                    g[key] = st.checkbox(label, key=k)
+
+                lfield(g, "org", "Organization", "g.org")
+                lfield(g, "cover_line", "Cover page title line", "g.cover")
+                gbool("site_walk", "Site walk available on request (new projects start ticked)", "g.walk")
+            with st.container(border=True):
+                st.markdown("##### Contact")
+                st.caption("Used by new projects. The contact also fills in when a new project's "
+                           "template has none.")
+                gbool("submission_on", "Show contact details on the cover page", "g.subon")
+                c1, c2 = st.columns(2)
+                with c1:
+                    lfield(g, "contact_name", "Name", "g.cname")
+                with c2:
+                    lfield(g, "contact_title", "Title (optional)", "g.ctitle")
+                c1, c2 = st.columns(2)
+                with c1:
+                    lfield(g, "contact_email", "Email", "g.cemail")
+                with c2:
+                    lfield(g, "contact_phone", "Phone (optional)", "g.cphone")
+                lfield(g, "contact_notes", "Notes (optional)", "g.cnotes", area=True, height=70)
+
+    if tP is not None:
+        with tP:
+            reset_box("wording")
+    if mode == "picklists":
+        reset_box("picklists")
+
+
+# ------------------------------------------------------------------ sidebar
+
+settings = load_settings()
+with st.sidebar:
+    st.title("📄 RFP Builder")
+    _ver, _built = app_version()
+    if _ver:
+        st.caption(f"Version {_ver}" + (f" · built {_built}" if _built else ""))
+    if "root_input" not in st.session_state:  # startup folder comes from Settings
+        saved_root = settings.get("root")
+        if saved_root and stored_folder(saved_root) != saved_root:  # older full path inside
+            settings["root"] = saved_root = stored_folder(saved_root)  # the builder: make it
+            save_settings(settings)                                  # relative so it moves along
+        if saved_root and not real_folder(saved_root).is_dir():
+            saved_root = None  # e.g. a USB drive with a different letter on this PC
+        st.session_state.root_input = str(real_folder(saved_root)) if saved_root else str(DEFAULT_ROOT)
+    root_str = st.text_input("Data folder", key="root_input",
+                             help="Switch folders for this session. Set the folder used at "
+                                  "startup in Settings.")
+    root = real_folder(root_str.strip()) if root_str.strip() else DEFAULT_ROOT  # relative = inside the builder
+
+    if st.session_state.get("lib_root") != str(root):
+        if root.is_dir():
+            ensure_templates(root)
+        st.session_state.lib = library.load(root, templates_dir(root))
+        st.session_state.lib.setdefault("default_template", "")
+        st.session_state.lib_root = str(root)
+        # an older or missing library.yaml: leave 'saved' blank so it is rewritten in the new layout
+        rewrite = root.is_dir() and not library.file_is_current(root, st.session_state.lib)
+        st.session_state.lib_saved = "" if rewrite else yaml.safe_dump(
+            st.session_state.lib, sort_keys=False)
+        st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+    LIB = st.session_state.lib
+    _g = LIB["general"]
+    model.SETTINGS.update(
+        accent=_g.get("accent") or "#1F3864",
+        name_pattern=_g.get("name_pattern") or model.NAME_PATTERN_DEFAULT,
+        backup_every=int(_g.get("backup_every", 10) or 0),
+        backup_keep=int(_g.get("backup_keep", 30) or 0),
+        cover_line=_g.get("cover_line") or "Request for Proposal: AV Contractor",
+        photos_per_page=str(_g.get("photos_per_page") or "4"))
+    pages.set_accent(model.SETTINGS["accent"])
+
+    projects = list_projects(root)
+    current = st.session_state.get("folder")
+    if projects:
+        paths = [str(p) for p in projects]
+        idx = paths.index(current) if current in paths else None
+        choice = st.selectbox("Open a project", paths, index=idx, placeholder="Choose a project",
+                              format_func=lambda p_: project_label(root, Path(p_)))
+        if choice and choice != current:
+            open_project(Path(choice))
+            st.session_state.page = "project"
+            st.rerun()
+    else:
+        st.caption("No projects yet in this folder.")
+
+    with st.expander("➕ New project", expanded=not projects):
+        new_name = st.text_input("Folder name", placeholder="e.g. R101 Hyflex 2026")
+        sources = {"Blank": None}
+        templates = list_templates(root)
+        sources.update({f"Template: {p.name}": p for p in templates})
+        sources.update({f"Copy of: {project_label(root, p)}": p for p in projects})
+        labels = list(sources)
+        dflt = f"Template: {LIB.get('default_template')}"
+        src_label = st.selectbox("Start from", labels,
+                                 index=labels.index(dflt) if dflt in labels else 0,
+                                 help="Your default template is chosen here automatically "
+                                      "(set it in Settings > Templates).")
+        keep = st.checkbox("Also copy attached files and rooms", value=False,
+                           help="Usually off: a new project has its own BOM, drawings and photos.",
+                           disabled=sources[src_label] is None or sources[src_label] in templates)
+        fy_new = st.selectbox("Fiscal year folder (optional)", fy_folders(root), index=None,
+                              accept_new_options=True, key="new_fy",
+                              placeholder="None, or type one like FY28",
+                              help="Puts the project in a subfolder of the data folder, e.g. "
+                                   "data > FY28 > SCI Classroom Upgrades.")
+        if st.button("Create project", type="primary", disabled=not new_name.strip()):
+            base_dir = root / model.slug(fy_new) if fy_new and fy_new.strip() else root
+            dst = base_dir / model.slug(new_name)
+            if dst.exists():
+                st.error("A folder with that name already exists.")
+            else:
+                src = sources[src_label]
+                if src is None:
+                    model.create(dst, library.apply_to_new_project(model.new_project(), LIB))
+                else:
+                    model.copy_project(src, dst, keep_files=(src in templates) or keep)
+                    d_ = model.load(dst)
+                    library.fill_contacts(d_, LIB)
+                    model.save(dst, d_)
+                open_project(dst)
+                st.session_state.page = "project"
+                go_tab(TAB_LABELS[0])
+                st.rerun()
+
+    if "show_preview" not in st.session_state:
+        st.session_state.show_preview = settings.get("show_preview", True)
+    st.toggle("Show page preview", key="show_preview",
+              help="Shows the pages each tab creates, with your latest change highlighted.")
+    if settings.get("show_preview", True) != st.session_state.show_preview:
+        settings["show_preview"] = st.session_state.show_preview
+        save_settings(settings)
+
+    editing_tpl = bool(current) and Path(current).parent == templates_dir(root)
+    if current and not editing_tpl:
+        st.divider()
+        st.markdown("#### Current Project")
+        with st.expander("📁 Move to FY"):
+            cur_p = Path(current)
+            here = cur_p.parent.name if cur_p.parent != root else "(not in an FY folder)"
+            st.caption(f"Now in: {here}")
+            fy_to = st.selectbox("Move to", fy_folders(root), index=None, accept_new_options=True,
+                                 key="move_fy", placeholder="Pick or type one like FY28")
+            target = (root / model.slug(fy_to) / cur_p.name) if fy_to and fy_to.strip() else None
+            if target is not None and target.exists() and target != cur_p:
+                st.warning(f"{model.slug(fy_to)} already has a project named {cur_p.name}.")
+            if st.button("Move project", disabled=target is None or target == cur_p or target.exists()):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(cur_p), str(target))
+                open_project(target)
+                st.session_state.toast = f"Moved to {project_label(root, target)}."
+                st.rerun()
+        with st.expander("💾 Save as template"):
+            tname = st.text_input("Template name", value=Path(current).name, key="tpl_name")
+            st.caption("What to save:")
+            include = set()
+            for k, label, on in model.TEMPLATE_PARTS:
+                ck = f"tpl_inc_{k}"
+                if ck not in st.session_state:
+                    st.session_state[ck] = on
+                if st.checkbox(label, key=ck):
+                    include.add(k)
+            tdir = root / model.USER_TEMPLATES / model.slug(tname or "Template")
+            replace = False
+            if tdir.exists():
+                replace = st.checkbox("A template with this name exists. Replace it?",
+                                      key="tpl_replace")
+            if st.button("Save template", help="Left-out parts start the way a Blank "
+                         "project does. The year and file name are never saved.", disabled=not tname.strip() or (tdir.exists() and not replace)):
+                blank = library.apply_to_new_project(model.new_project(), LIB)
+                tdata = model.make_template(st.session_state.data, include, blank)
+                if tdir.exists():
+                    shutil.rmtree(tdir)
+                model.create(tdir, tdata)
+                for rel in model.template_file_paths(tdata):
+                    srcf = Path(current) / rel
+                    if srcf.exists():
+                        (tdir / rel).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(srcf, tdir / rel)
+                st.session_state.toast = f"Saved template '{tdir.name}'. Use it from New project."
+                st.rerun()
+    if editing_tpl:
+        st.divider()
+    if current:
+        st.caption(f"Saved automatically to\n\n`{current}`")
+        last_saved(Path(current))
+        if st.button("Open project folder"):
+            open_in_explorer(Path(current))
+
+    st.divider()
+
+    def open_page(name: str) -> None:
+        if st.session_state.get("page") not in ("library", "defaults", "picklists"):
+            st.session_state.return_tab = st.session_state.get("main_tabs")
+        st.session_state.page = name
+        st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1  # same, for Settings
+        st.session_state.scroll_top = True
+
+    st.button("📝 Defaults", width="stretch", on_click=open_page, args=("defaults",),
+              type="primary" if st.session_state.get("page") == "defaults" else "secondary",
+              help="The wording new projects start with")
+    st.button("📋 Pick Lists", width="stretch", on_click=open_page, args=("picklists",),
+              type="primary" if st.session_state.get("page") == "picklists" else "secondary",
+              help="The items behind 'Add from your list' in projects")
+    st.button("⚙️ Settings", width="stretch", on_click=open_page, args=("library",),
+              type="primary" if st.session_state.get("page") == "library" else "secondary",
+              help="Data folder, packet look, backups, templates and saved files")
+
+def save_library_if_changed() -> None:
+    dump = yaml.safe_dump(LIB, sort_keys=False)
+    if dump != st.session_state.get("lib_saved"):
+        library.save(root, LIB)
+        st.session_state.lib_saved = dump
+
+
+if "toast" in st.session_state:
+    st.toast(st.session_state.pop("toast"))
+
+if st.session_state.get("page") in ("library", "defaults", "picklists"):
+    render_library(LIB, root, {"defaults": "defaults", "picklists": "picklists"}.get(
+        st.session_state.page, "settings"))
+    save_library_if_changed()
+    st.stop()
+
+if not st.session_state.get("folder"):
+    if root.is_dir():
+        save_library_if_changed()
+    st.header("Welcome")
+    st.write("Create a new project in the sidebar, or open an existing one. "
+             "Tip: start from a template or copy your last similar project so you "
+             "only change what's different.")
+    st.stop()
+
+folder = Path(st.session_state.folder)
+data = st.session_state.data
+P, T, S = data["project"], data["timeline"], data["scope"]
+EDITING_TPL = folder.parent == templates_dir(root)
+# For the file name pattern. A template has no FY (its parent folder is Templates).
+P["fy"] = folder.parent.name if folder.parent not in (root, templates_dir(root)) else ""
+# The timeline notes are standard wording with no project field, so they always follow Settings.
+for _k, _g in (("note_rough", "timeline_note_rough"), ("note_firm", "timeline_note_firm")):
+    if (LIB["general"].get(_g) or "").strip():
+        T[_k] = LIB["general"][_g]
+model.sync_building_short(data, LIB.get("building_short", {}))
+
+# Title, year and rooms stay pinned at the top while scrolling (with the tab bar under them).
+_projhead = st.container(key="projhead")
+with _projhead:
+    if EDITING_TPL:
+        with st.container(border=True):
+            b1, b2 = st.columns([5, 1], vertical_alignment="center")
+            b1.markdown(f"✏️ **Editing template: {folder.name}**  \n:gray[Changes save straight "
+                        "into the template. Projects already made from it are not affected.]")
+
+            def done_editing():
+                st.session_state.folder = None
+                st.session_state.data = None
+                st.session_state.page = "library"
+                st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+
+            b2.button("Done editing", type="primary", on_click=done_editing, width="stretch")
+    st.header(model.project_title(data) or folder.name)
+    _yr, _rm = str(P.get("year") or "").strip(), model.rooms_label(data)
+    st.markdown("  \n".join(
+        [f"**Year:** {_yr}" if _yr else "**Year:** :gray[not set]",
+         f"**Rooms:** {_rm}" if _rm else "**Rooms:** :gray[none yet]"]))
+st.html(STICKY_JS, unsafe_allow_javascript=True)
+PANES: dict = {}
+
+
+def panes():
+    """Form on the left, page preview on the right (when the preview is on)."""
+    if st.session_state.get("show_preview", True):
+        left, right = st.columns([5, 4], gap="large")
+        return left, right
+    return st.container(), None
+
+st.html(PANEL_CSS)
+SETTINGS_SRC = "📝 Defaults"
+
+
+def _from_settings(part: str) -> bool:
+    """Parts that Settings has standard wording for."""
+    return (part in ("cover", "submission", "deliverables", "notes", "req:Control")
+            or part.startswith("phase:"))
+
+
+def restore_button(part: str, what: str) -> None:
+    """Small ↩️ button: put this section back the way a template (or Settings) has it."""
+    srcs = ([SETTINGS_SRC] if _from_settings(part) else []) + TEMPLATE_NAMES
+    with st.container(key="rstbtn_" + re.sub(r"\W", "_", part)), \
+            st.popover("↩️", help=f"Restore {what} from a template or Settings"):
+        if not srcs:
+            st.caption("No templates yet. Save one with 💾 Save as template.")
+            return
+        st.markdown(f"**Restore {what}**")
+        d_ = LIB.get("default_template")
+        name = st.selectbox("From", srcs, key=f"rs.{part}.tpl",
+                            index=srcs.index(d_) if d_ in srcs else 0)
+        ck = f"rs.{part}.ask"
+        if not st.session_state.get(ck):
+            st.button("Restore", key=f"rs.{part}.go",
+                      on_click=lambda: st.session_state.__setitem__(ck, True))
+            return
+        src_txt = "your Defaults" if name == SETTINGS_SRC else f"'{name}'"
+        st.warning(f"Replace {what} with the version from {src_txt}? What's there now is "
+                   "overwritten (a backup of the project is kept in its backups folder).")
+
+        def do(name=name, src_txt=src_txt):
+            if name == SETTINGS_SRC:
+                tdata = library.apply_to_new_project(model.new_project(), LIB)
+            else:
+                tdata = model.load(templates_dir(root) / name)
+            model._backup(Path(st.session_state.folder), every_min=0,
+                          keep=max(model.SETTINGS["backup_keep"], 1))
+            model.restore_part(st.session_state.data, tdata, part)
+            st.session_state.gen += 1  # redraw the boxes with the restored text
+            st.session_state[ck] = False
+            st.session_state.toast = f"Restored {what} from {src_txt}."
+
+        c1, c2 = st.columns(2)
+        c1.button("Yes, restore", key=f"rs.{part}.yes", type="primary", on_click=do)
+        c2.button("Cancel", key=f"rs.{part}.no",
+                  on_click=lambda: st.session_state.__setitem__(ck, False))
+
+
+def section_head(title: str, part: str, what: str | None = None, small: bool = False,
+                 review: bool = False) -> None:
+    """A section heading with its restore button (and optional Review tick) at the right."""
+    if review:
+        c1, c3, c2 = st.columns([8, 3, 1], vertical_alignment="center")
+        with c3:
+            review_flag(title, inline=True)
+    else:
+        c1, c2 = st.columns([12, 1], vertical_alignment="center")
+    with c1:
+        if small:
+            st.markdown(f"##### {title}")
+        else:
+            st.subheader(title)
+    with c2:
+        restore_button(part, what or title)
+
+
+
+
+def dsec(title: str, key: str | None = None, note: str = "", review: bool = True):
+    """A main section that can be collapsed, styled like the room panels."""
+    exp = st.expander(f"**{title}**" + (f" :gray[{note}]" if note else ""), expanded=True,
+                      key=f"dsec.{key or title}")
+    exp.markdown("<span class='room-anchor'></span>", unsafe_allow_html=True)
+    if review and not (key or "").startswith("b."):  # Build tab panels don't get one
+        with exp:
+            review_flag(title)
+    return exp
+
+
+def review_flag(label: str, inline: bool = False) -> None:
+    """Small 'Review' tick in a panel's header bar: marks the section to come back to.
+    Marked sections are listed in red on the Build tab."""
+    rv = data.setdefault("review", {})
+    k = K("rev." + label)
+    tab = st.session_state.get("main_tabs") or TAB_LABELS[0]  # only the open tab is drawn
+    if k not in st.session_state:
+        st.session_state[k] = bool(rv.get(label))
+    if rv.get(label) and rv[label] != tab:  # remember the tab, for the Build tab's links
+        rv[label] = tab
+
+    def changed():
+        if st.session_state[k]:
+            rv[label] = tab
+        else:
+            rv.pop(label, None)
+
+    with st.container(key=("revinl_" if inline else "revflag_") + review_slug(label)):
+        st.checkbox("Review", key=k, on_change=changed,
+                    help="Mark this section to come back to. It's listed in red on the Build tab.")
+
+
+def restore_row(part: str, what: str, caption: str = "") -> None:
+    """The section's ↩️ restore button, drawn in the panel's header bar (CSS below),
+    and an optional caption at the top of the panel."""
+    with st.container(key="rsthead_" + re.sub(r"\W", "_", part)):
+        restore_button(part, what)
+    if caption:
+        st.caption(caption)
+
+
+TEMPLATE_NAMES = [p_.name for p_ in list_templates(root)]  # read once per refresh
+
+
+def _tab_switched() -> None:
+    # Only the open tab is drawn. Boxes on the other tabs weren't on screen, so fresh keys make
+    # them reload from the project when you come back (same fix as for the Settings page).
+    st.session_state.gen = st.session_state.get("gen", 0) + 1
+
+
+tabs = st.tabs(TAB_LABELS, key="main_tabs", on_change=_tab_switched)
+scroll_to_top_if_asked()
+
+# ------------------------------------------------------------------ project
+
+if tabs[0].open:  # only the open tab is drawn (faster)
+    with tabs[0]:
+        fc, PANES['cover'] = panes()
+        with fc:
+            with dsec("Project Info", key="p.info"):
+                c1, c2 = st.columns(2)
+                with c1:
+                    field(P, "title", "Project title", "p.title",
+                          placeholder="Standard Hyflex Classroom Upgrade")
+                with c2:
+                    field(P, "year", "Year", "p.year", help="Shown on the cover and at the start of the file name.")
+
+                rk = K("p.roomtags")
+                known = [r.get("name", "").strip() for r in data["rooms"] if r.get("name", "").strip()]
+                if rk not in st.session_state:
+                    st.session_state[rk] = list(P.get("room_list") or [])
+                opts = list(dict.fromkeys(st.session_state[rk] + known))
+                tags = st.multiselect("Rooms", opts, key=rk, accept_new_options=True,
+                                      placeholder="Type a room number and press Enter (e.g. R101)",
+                                      help="Add one or more rooms. Room numbers (like R101) also get an "
+                                           "entry on the Rooms tab for their photos. You can also type "
+                                           "other text, like 'SCI - 2 Rooms TBD'; it's printed as typed.")
+                P["room_list"] = [t.strip() for t in tags if t.strip()]
+                model.sync_rooms(data, uid)
+                bk = K("p.buildings")
+                if bk not in st.session_state:
+                    st.session_state[bk] = list(P.get("buildings") or [])
+                bopts = list(dict.fromkeys(st.session_state[bk] + LIB["picklists"].get("Buildings", [])))
+                P["buildings"] = [b.strip() for b in st.multiselect(
+                    "Buildings (optional)", bopts, key=bk, accept_new_options=True,
+                    placeholder="Pick from your list or type a building and press Enter",
+                    help="Printed on the cover, in the page headers and on each room page. With more "
+                         "than one, each room picks its building on the Rooms tab (rooms start in the "
+                         "first one). Keep the list, with short names for the page headers, in "
+                         "📋 Pick Lists > Buildings.") if b.strip()]
+                model.sync_building_short(data, LIB.get("building_short", {}))
+            with dsec("Cover Page", key="p.cover"):
+                restore_row("cover", "the organization and cover title line")
+                c1, c2 = st.columns(2)
+                with c1:
+                    field(P, "org", "Organization", "p.org")
+                with c2:
+                    field(P, "cover_line", "Cover page title line", "p.cover",
+                          placeholder=model.SETTINGS["cover_line"],
+                          help="Leave blank to use the default from 📝 Defaults > Project.")
+            with dsec("Key Dates", key="p.dates"):
+                st.caption("These are the same dates as on the Timeline tab; changing one changes both.")
+                dc = st.columns(4)
+                mq, mi_, mh = (model.milestone(data, k) for k in ("quote", "install", "handover"))
+                if mq:
+                    with dc[0]:
+                        date_box(data, mq, "date", "Quote due", "p.quote", help=DATE_HELP)
+                        link_note(data, mq, "p.quote")
+                if mi_:
+                    with dc[1]:
+                        date_box(data, mi_, "start", "Installation starts", "p.inst.s", placeholder="TBD", help=DATE_HELP)
+                    with dc[2]:
+                        date_box(data, mi_, "end", "Installation ends", "p.inst.e", placeholder="TBD", help=DATE_HELP)
+                if mh:
+                    with dc[3]:
+                        date_box(data, mh, "date", "Final testing and handover", "p.hand", help=DATE_HELP)
+                        link_note(data, mh, "p.hand")
+                sub = data["submission"]
+                wk = K("sub.walk")
+                if wk not in st.session_state:
+                    st.session_state[wk] = bool(sub.get("site_walk"))
+                sub["site_walk"] = st.checkbox("Site walk available on request", key=wk,
+                                               help="Adds a Site walk row to Key Dates on the cover.")
+            with dsec("Contact", key="p.sub"):
+                restore_row("submission", "the contact details")
+                k = K("sub.on")
+                if k not in st.session_state:
+                    st.session_state[k] = bool(sub.get("enabled"))
+                sub["enabled"] = st.checkbox("Show contact details on the cover page", key=k)
+                if sub["enabled"]:
+                    c1, c2 = st.columns(2)  # row by row, so Tab goes Name > Title > Email > Phone
+                    with c1:
+                        field(sub, "name", "Name", "sub.name", placeholder="Jane Doe")
+                    with c2:
+                        field(sub, "title", "Title (optional)", "sub.title",
+                              placeholder="AV Services Manager")
+                    c1, c2 = st.columns(2)
+                    with c1:
+                        field(sub, "email", "Email", "sub.email", placeholder="jdoe@example.edu")
+                    with c2:
+                        field(sub, "phone", "Phone (optional)", "sub.phone", placeholder="410-555-0100")
+                    field(sub, "notes", "Notes (optional)", "sub.notes", area=True, height=70,
+                          placeholder="e.g. Submit quotes as a PDF. Questions by email only.")
+
+        with fc:
+            nav(0)
+
+# ------------------------------------------------------------------ timeline
+
+if tabs[1].open:  # only the open tab is drawn (faster)
+    with tabs[1]:
+        fc, PANES['timeline'] = panes()
+        with fc:
+            tip(BULLETS_TIP + "  \n" + DATES_TIP, icon="✏️")
+            for pi, phase in enumerate(T["phases"]):
+                with dsec(phase["phase"], key=f"phase{pi}"):
+                    restore_row(f"phase:{pi}",
+                                f"the {phase['phase']} milestones and bullets (dates are kept)")
+                    for mi, m in enumerate(phase["milestones"]):
+                        with st.container(border=True):
+                            c1, c2 = st.columns([3, 2], vertical_alignment="top")
+                            c1.markdown(f"<div style='padding-top:0.45rem'><b>{html.escape(m['title'])}</b></div>",
+                                        unsafe_allow_html=True)
+                            hint = (LIB.get("timeline_hints") or {}).get(m.get("key"), "")
+                            if hint:
+                                c1.caption(hint)
+                            with c2:
+                                wk = f"t.{pi}.{mi}"
+                                if m.get("key") in model.RANGE_KEYS:
+                                    a, dash, b = st.columns([10, 1, 10], vertical_alignment="center")
+                                    with a:
+                                        date_box(data, m, "start", "Start", wk + ".s", placeholder="Start",
+                                                 label_visibility="collapsed")
+                                    dash.markdown("–")
+                                    with b:
+                                        date_box(data, m, "end", "End", wk + ".e", placeholder="End (TBD)",
+                                                 label_visibility="collapsed")
+                                else:
+                                    date_box(data, m, "date", m["title"], wk + ".d",
+                                             label_visibility="collapsed", placeholder="TBD")
+                                    if m.get("key") in model.LINKED:
+                                        link_note(data, m, wk)
+                            # a toggle, since panels can't hold another expander
+                            if st.toggle(f"Edit bullets ({len(m.get('bullets', []))})",
+                                         key=K(f"t.{pi}.{mi}.bt")):
+                                _bound(K(f"t.{pi}.{mi}.b"), "Bullets",
+                                       lambda m=m: "\n".join(m.get("bullets", [])),
+                                       lambda v, m=m: m.__setitem__(
+                                           "bullets", [x for x in v.splitlines() if x.strip()]),
+                                       area=True, height=110, label_visibility="collapsed")
+            k = K("t.firm")
+            if k not in st.session_state:
+                st.session_state[k] = bool(T.get("firm_install"))
+            T["firm_install"] = st.checkbox(
+                "Installation window is firm (note says all dates are estimates *except* installation)", key=k)
+            st.caption(f"Note printed under the timeline: {T['note_firm' if T['firm_install'] else 'note_rough']}  \n"
+                       "Change this wording in 📝 Defaults > Timeline.")
+
+        with fc:
+            nav(1)
+
+# ------------------------------------------------------------------ scope
+
+
+def requirement_box(cat: str, req: dict) -> None:
+    """One System Requirements category in its own bordered box."""
+    if cat in model.OPTIONAL_CATS:
+        sk = model.OPTIONAL_CATS[cat]
+        ck = K(f"s.{cat}.on")
+        if ck not in st.session_state:
+            st.session_state[ck] = bool(S.get(sk, True))
+
+        def redraw(ck=ck, sk=sk):
+            S[sk] = st.session_state[ck]
+            st.session_state.gen += 1  # boxes reload from the saved text when shown again
+
+        S[sk] = st.checkbox(f"Include {cat} section", key=ck, on_change=redraw,
+                            help=f"Untick to leave {cat} out of the packet and hide it here. "
+                                 "The text is kept for if you tick it again.")
+        if not S[sk]:
+            st.caption(f"{cat} is left out of the packet. Its text is kept.")
+            return
+    field(req, cat, f"{cat} requirements",
+          f"s.req.{cat}", area=True, height=160)
+    picker(LIB, cat, K(f"s.req.{cat}"))
+    if cat == "Control" and LIB["control_presets"]:
+        names = [p["name"] for p in LIB["control_presets"]]
+        c1, c2 = st.columns([4, 3], vertical_alignment="bottom")
+        c1.selectbox("Standard Control wording", names, key=K("s.ctrl.preset"))
+
+        def use_preset():
+            pr = next(p for p in LIB["control_presets"]
+                      if p["name"] == st.session_state[K("s.ctrl.preset")])
+            st.session_state[K("s.req.Control")] = pr["text"]
+
+        c2.button("Replace Control box with this", on_click=use_preset)
+
+
+if tabs[2].open:  # only the open tab is drawn (faster)
+    with tabs[2]:
+        fc, PANES['scope'] = panes()
+        with fc:
+            tip(BULLETS_TIP + "  \n" + TABLE_TIP, icon="✏️")
+            with dsec("Design Intent"):
+                restore_row("design_intent", "the Design Intent")
+                ik = K("s.Intent.on")
+                if ik not in st.session_state:
+                    st.session_state[ik] = bool(S.get("include_design_intent", False))
+
+                def intent_redraw(ik=ik):
+                    S["include_design_intent"] = st.session_state[ik]
+                    st.session_state.gen += 1  # the box reloads from the saved text when shown again
+
+                S["include_design_intent"] = st.checkbox(
+                    "Include Design Intent section", key=ik, on_change=intent_redraw,
+                    help="Tick to add a short paragraph on what the room should achieve, printed "
+                         "first in Project Details. The text is kept if you untick it again.")
+                if S["include_design_intent"]:
+                    field(S, "design_intent", "Design Intent (paragraph)", "s.intent", area=True,
+                          height=100, label_visibility="collapsed")
+                else:
+                    st.caption("Design Intent is left out of the packet. Its text is kept.")
+
+            with dsec("System Requirements", review=False):  # its sub-sections have the ticks
+                data.get("review", {}).pop("System Requirements", None)
+                req = S["requirements"]
+                for cat in D.REQUIREMENT_CATEGORIES:
+                    req.setdefault(cat, "")
+                if model.room_count(data) >= 2:
+                    pk = K("s.perroom")
+                    if pk not in st.session_state:
+                        st.session_state[pk] = bool(S.get("per_room_line", True))
+                    S["per_room_line"] = st.checkbox(
+                        f'Start with "{model.PER_ROOM_LINE}"', key=pk,
+                        help="Shown because this project has 2 or more rooms. List each system once; "
+                             "put small differences under a line like 'Main display (one per room):' "
+                             "with '- R103: ...' sub-bullets, or use Room-specific requirements on the "
+                             "Rooms tab.")
+                with st.container(border=True):
+                    section_head("AV Sources", "av_sources", small=True, review=True)
+                    field(S, "av_sources", "AV Sources", "s.avsrc", area=True, height=110,
+                          label_visibility="collapsed", placeholder="OFE Room PC (Default)\nHDMI Input",
+                          help="Printed first in System Requirements as a numbered list.")
+                    picker(LIB, "AV Sources", K("s.avsrc"))
+                for cat in D.REQUIREMENT_CATEGORIES:
+                    with st.container(border=True):
+                        section_head(cat, f"req:{cat}", f"the {cat} requirements", small=True, review=True)
+                        requirement_box(cat, req)
+
+            with dsec("Furniture"):
+                restore_row("furniture", "the furniture list and note")
+                fk = K("s.Furniture.on")
+                if fk not in st.session_state:
+                    st.session_state[fk] = bool(S.get("include_furniture", True))
+
+                def furn_redraw(fk=fk):
+                    S["include_furniture"] = st.session_state[fk]
+                    st.session_state.gen += 1  # the table reloads from the saved rows when shown again
+
+                S["include_furniture"] = st.checkbox(
+                    "Include Furniture section", key=fk, on_change=furn_redraw,
+                    help="Untick to leave Furniture out of the packet and hide it here. "
+                         "The list is kept for if you tick it again.")
+                if S["include_furniture"]:
+                    qty_table(S["furniture"], "furn", LIB, "Furniture", installed=False,
+                              qty_required=False, furniture=True)
+                    field(S, "furniture_note", "Furniture note (optional, printed under the table)",
+                          "s.furn.note", placeholder="See attached documents for more information")
+                else:
+                    st.caption("Furniture is left out of the packet. Its list is kept.")
+            with dsec("Owner Furnished Equipment"):
+                restore_row("ofe", "the OFE list")
+                qty_table(S["ofe"], "ofe", LIB, "OFE", installed=True, qty_required=True)
+            with dsec("Deinstallation"):
+                restore_row("deinstallation", "the deinstallation list")
+                dk_ = K("s.Deinst.on")
+                if dk_ not in st.session_state:
+                    st.session_state[dk_] = bool(S.get("include_deinstallation", True))
+
+                def deinst_redraw(dk_=dk_):
+                    S["include_deinstallation"] = st.session_state[dk_]
+                    st.session_state.gen += 1  # the table reloads from the saved rows when shown again
+
+                S["include_deinstallation"] = st.checkbox(
+                    "Include Deinstallation section", key=dk_, on_change=deinst_redraw,
+                    help="Untick to leave Deinstallation out of the packet and hide it here. "
+                         "The list is kept for if you tick it again.")
+                if S["include_deinstallation"]:
+                    qty_table(S["deinstallation"], "deinst", LIB, "Deinstallation", installed=False,
+                              qty_required=False)
+                else:
+                    st.caption("Deinstallation is left out of the packet. Its list is kept.")
+
+            with dsec("Deliverables"):
+                restore_row("deliverables", "the deliverables")
+                field(S, "deliverables", "Deliverables", "s.deliv", area=True, height=170,
+                      label_visibility="collapsed")
+
+            with dsec("Notes"):
+                restore_row("notes", "the notes")
+                lib_notes = [n["text"] for n in LIB["notes"]]
+                all_notes = lib_notes + [n for n in S.get("notes_on", []) if n not in lib_notes]
+                on = []
+                for note in all_notes:
+                    k = K("s.note." + note)
+                    if k not in st.session_state:
+                        st.session_state[k] = note in S.get("notes_on", [])
+                    if st.checkbox(note, key=k):
+                        on.append(note)
+                S["notes_on"] = on
+                field(S, "extra_notes", "Other notes (one per line)", "s.notes", area=True, height=80)
+
+        with fc:
+            nav(2)
+
+# ------------------------------------------------------------------ files
+
+FILE_SLOTS = [
+    ("bom", "Bill of Materials", "bom"),
+    ("drawings", "Line Drawings", "drawings"),
+    ("architectural", "Architectural Drawings (optional)", "architectural"),
+]
+
+if tabs[4].open:  # only the open tab is drawn (faster)
+    with tabs[4]:
+        fc, PANES['files'] = panes()
+        with fc:
+            tip("PDFs are copied into the project folder, so the originals can move or change "
+                "without breaking the project. Pages go into the packet exactly as exported.")
+            _pdf_total = sum(_size(r) for k_, _l, _s in FILE_SLOTS for r in data["files"][k_]) + \
+                sum(_size(d_["path"]) for d_ in data["files"]["product_docs"])
+            _photo_total = sum(_size(ph["path"]) for r_ in data["rooms"] for ph in r_.get("photos", []))
+            st.markdown(f"**Attached files: {fsize(_pdf_total + _photo_total)}** :gray[(PDFs "
+                        f"{fsize(_pdf_total)} + room photos {fsize(_photo_total)}. Photos are "
+                        "shrunk when the packet is built, so the PDF usually comes out smaller.)]")
+            for key, label, subdir in FILE_SLOTS:
+                lst = data["files"][key]
+                with dsec(label, key=f"files.{key}", note=count_note([_size(r) for r in lst])):
+                    for i, rel in enumerate(list(lst)):
+                        c1, c0, c5, c2, c3, c4 = st.columns([6, 1, 1, 1, 1, 1])
+                        exists = (folder / rel).exists()
+                        c1.markdown(f"📄 {md_escape(Path(rel).name)} :gray[· {fsize(_size(rel))}]" if exists
+                                    else "⚠️ missing: " + Path(rel).name)
+                        with c0:
+                            rename_file(lst, i, None, exists)
+                        c2.button("↑", key=K(f"f.{key}.{i}.up"), on_click=move, args=(lst, i, -1), help="Move up")
+                        c3.button("↓", key=K(f"f.{key}.{i}.dn"), on_click=move, args=(lst, i, 1), help="Move down")
+                        with c5:
+                            star_file(rel, key)
+                        with c4:
+                            delete_file(lst, i, None)
+                    add_from_saved(key, subdir, lst)
+                    ups = uploader(f"Add {label.split(' (')[0]} PDF(s)", key, ["pdf"])
+                    if ups:
+                        for up in ups:
+                            lst.append(save_upload(up, subdir))
+                        bump(key)
+                        st.rerun()
+
+            with dsec("Product Documentation (optional)", key="files.product_docs",
+                      note=count_note([_size(d_["path"]) for d_ in data["files"]["product_docs"]])):
+                docs = data["files"]["product_docs"]
+                for i, doc in enumerate(list(docs)):
+                    c1, c2, c0, c6, c3, c4, c5 = st.columns([3, 3, 1, 1, 1, 1, 1],
+                                                            vertical_alignment="bottom")
+                    exists = (folder / doc["path"]).exists()
+                    c1.markdown(f"📄 {md_escape(Path(doc['path']).name)} :gray[· {fsize(_size(doc['path']))}]"
+                                if exists else "⚠️ missing: " + Path(doc["path"]).name)
+                    with c2:
+                        field(doc, "label", "Label", f"pd.{doc['id']}.label",
+                              help="Desk/rack, podium, OFE hardware, furniture specs. The label is "
+                                   "used in the contents and bookmarks.")
+                    with c0:
+                        rename_file(docs, i, "path", exists)
+                    c3.button("↑", key=K(f"pd.{doc['id']}.up"), on_click=move, args=(docs, i, -1), help="Move up")
+                    c4.button("↓", key=K(f"pd.{doc['id']}.dn"), on_click=move, args=(docs, i, 1), help="Move down")
+                    with c6:
+                        star_file(doc["path"], "product_docs")
+                    with c5:
+                        delete_file(docs, i, "path")
+                add_from_saved("product_docs", "product_docs", docs, docs=True)
+                ups = uploader("Add product documentation PDF(s)", "product_docs", ["pdf"])
+                if ups:
+                    for up in ups:
+                        docs.append({"id": uid(), "path": save_upload(up, "product_docs"),
+                                     "label": Path(up.name).stem})
+                    bump("product_docs")
+                    st.rerun()
+
+        with fc:
+            nav(4)
+
+# ------------------------------------------------------------------ rooms
+
+if tabs[3].open:  # only the open tab is drawn (faster)
+    with tabs[3]:
+        fc, PANES['rooms'] = panes()
+        with fc:
+            tip("One photo page per room, with a Room Data table at the top. Photos are "
+                "numbered through the whole packet, printed the same size, and rotated "
+                "upright automatically. Extra photos continue on the next page.")
+            rooms = data["rooms"]
+            for ri, room in enumerate(list(rooms)):
+                rid = room["id"]
+                with st.expander(f"**🏫 {room.get('name') or 'New room'}**", expanded=True,
+                                 key=K(f"r.{rid}.exp")):
+                    st.markdown("<span class='room-anchor'></span>", unsafe_allow_html=True)
+                    review_flag(f"Room {room.get('name') or 'New room'}")
+                    c1, c2, c3, c4 = st.columns([2, 2, 1, 2])
+                    with c1:
+                        field(room, "name", "Room name", f"r.{rid}.name", placeholder="R101",
+                              on_change=rename_room, args=(room, K(f"r.{rid}.name")))
+                    with c2:
+                        field(room, "dimensions", "Measurements (L x W)", f"r.{rid}.dim",
+                              placeholder="28'10\" x 25'",
+                              help="Type measurements like 28'10\" x 25' to have the area worked out.")
+                    with c3:
+                        field(room, "height", "Ceiling height", f"r.{rid}.h", placeholder="9'")
+                    with c4:
+                        choice_field(room, "ceiling_tiles", "Ceiling tiles", TILE_SIZES,
+                                     f"r.{rid}.tiles2")
+                    area = model.room_area(room.get("dimensions", ""))
+                    if area:
+                        st.caption(f"Area: {area:,} sq ft (worked out from the measurements)")
+                    c1, c2, c3, c4 = st.columns([2, 2, 1, 2])
+                    with c1:
+                        choice_field(room, "ceiling_type", "Ceiling type", CEILING_TYPES,
+                                     f"r.{rid}.ctype")
+                    with c2:
+                        choice_field(room, "floor", "Floor type", FLOOR_TYPES, f"r.{rid}.floor")
+                    with c3:
+                        field(room, "seating", "Seating (optional)", f"r.{rid}.seat", placeholder="40")
+                    with c4:
+                        lk = K(f"r.{rid}.layout")
+                        if lk not in st.session_state:
+                            st.session_state[lk] = str(room.get("layout") or "4")
+                        room["layout"] = st.selectbox(
+                            "Photos per page", ["4", "6", "2"], key=lk,
+                            format_func={"4": "4 (2 x 2)", "6": "6 (2 x 3, smaller)",
+                                         "2": "2 (large, for details)"}.get)
+                        if len(room["photos"]) > int(room["layout"]):  # only when there's a 2nd page
+                            rk2 = K(f"r.{rid}.layout2")
+                            if rk2 not in st.session_state:
+                                st.session_state[rk2] = str(room.get("layout_rest") or "")
+                            room["layout_rest"] = st.selectbox(
+                                "Photos per page after the first", ["", "2", "4", "6"], key=rk2,
+                                format_func={"": "Same", "2": "2 (large)", "4": "4 (2 x 2)",
+                                             "6": "6 (2 x 3)"}.get,
+                                help="e.g. 2 makes the leftover photos print larger on the next page.")
+                    pbs = list(P.get("buildings") or [])
+                    own = (room.get("building") or "").strip()
+                    if own and own not in pbs:
+                        pbs.append(own)  # a building since taken off the Project tab
+                    if len(pbs) > 1:
+                        bk = K(f"r.{rid}.bld")
+                        if bk not in st.session_state:
+                            st.session_state[bk] = own if own in pbs else pbs[0]
+                        b1, _ = st.columns([4, 3])
+                        bsel = b1.selectbox("Building", pbs, key=bk,
+                                            help="Choose from the buildings on the Project tab.")
+                        room["building"] = "" if bsel == (P.get("buildings") or [""])[0] else bsel
+                    field(room, "notes", "Notes",
+                          f"r.{rid}.notes",
+                          placeholder="Current lectern and rack will be removed prior to install.")
+                    field(room, "specific", "Room-specific requirements (optional)", f"r.{rid}.spec",
+                          area=True, height=90,
+                          help="Only what's different about this room. Printed under 'Room "
+                               "Differences' in System Requirements and in a box on this room's "
+                               "page. Leave empty if the room matches the others. " + BULLET_HINT,
+                          placeholder="Epson L520U projector and screen instead of the Clear Touch")
+
+                    photos = room["photos"]
+                    per_row = 2 if st.session_state.get("show_preview", True) else 4
+                    for row_start in range(0, len(photos), per_row):
+                        cols = st.columns(per_row)
+                        for j, ph in enumerate(photos[row_start:row_start + per_row]):
+                            pi = row_start + j
+                            with cols[j].container(border=True, key=f"photocard_{ph['id']}"):
+                                p = folder / ph["path"]
+                                direction = ""
+                                if p.exists():
+                                    try:
+                                        img, direction = photo_view(
+                                            str(p), p.stat().st_mtime, ph.get("crop") == "fit",
+                                            int(ph.get("pos", 50)))
+                                        st.image(img, width="stretch")
+                                    except Exception:  # noqa: BLE001
+                                        st.image(str(p), width="stretch")
+                                else:
+                                    st.warning(f"Missing: {ph['path']}")
+                                field(ph, "caption", "Caption", f"ph.{ph['id']}.cap",
+                                      placeholder="Front Left")
+                                field(ph, "note", "Note under photo (optional)",
+                                      f"ph.{ph['id']}.note")
+                                fk = K(f"ph.{ph['id']}.fit")
+                                if fk not in st.session_state:
+                                    st.session_state[fk] = ph.get("crop") == "fit"
+                                fit = st.checkbox("No crop (fit whole photo)", key=fk,
+                                                  help="All photos print the same size (4:3). "
+                                                       "Untick to fill the frame and trim the rest.")
+                                ph["crop"] = "fit" if fit else "center"
+                                if not fit and direction:
+                                    sk = K(f"ph.{ph['id']}.pos")
+                                    # the slider moves the view (right = see more of the right side)
+                                    if sk not in st.session_state:
+                                        st.session_state[sk] = int(ph.get("pos", 50))
+
+                                    def nudge(sk=sk, ph=ph, step=1):
+                                        step *= int(LIB["general"].get("nudge_step", 1) or 1)
+                                        st.session_state[sk] = min(100, max(0, int(st.session_state[sk]) + step))
+                                        ph["pos"] = st.session_state[sk]
+
+                                    a1, a2, a3 = st.columns([1, 5, 1], vertical_alignment="bottom",
+                                                            gap="small")
+                                    ph["pos"] = a2.slider(
+                                        "Position ↔" if direction == "x" else "Position ↕",
+                                        0, 100, key=sk,
+                                        help="Slide to move the view across the photo (right shows more of its right side). 50 is "
+                                             "centered; use ‹ › to nudge it (step size in Settings > General).")
+                                    a1.button("‹", key=K(f"ph.{ph['id']}.nl"), on_click=nudge,
+                                              kwargs={"step": -1})
+                                    a3.button("›", key=K(f"ph.{ph['id']}.nr"), on_click=nudge,
+                                              kwargs={"step": 1})
+                                b1, b2, b3 = st.columns(3)
+                                b1.button("←", key=K(f"ph.{ph['id']}.up"), on_click=move,
+                                          args=(photos, pi, -1))
+                                b2.button("→", key=K(f"ph.{ph['id']}.dn"), on_click=move,
+                                          args=(photos, pi, 1))
+                                b3.button("✕", key=K(f"ph.{ph['id']}.rm"), on_click=photos.pop,
+                                          args=(pi,))
+                    unused = unused_photos(data)
+                    if unused:
+                        c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
+                        rk = K(f"r.{rid}.readd")
+                        c1.multiselect("Add back a photo removed earlier", unused, key=rk,
+                                       format_func=lambda p_: Path(p_).name,
+                                       help="Photos you removed are kept in the project folder. "
+                                            "Pick them here instead of uploading them again.")
+
+                        def readd(room=room, rk=rk):
+                            for p_ in st.session_state.get(rk, []):
+                                room["photos"].append({"id": uid(), "path": p_, "caption": "",
+                                                       "note": "", "crop": "center", "pos": 50})
+                            st.session_state[rk] = []
+
+                        c2.button("Add back", key=K(f"r.{rid}.readd.go"), on_click=readd,
+                                  disabled=not st.session_state.get(rk))
+                    ups = uploader("Add photos", f"photos.{rid}", PHOTO_TYPES)
+                    if ups:
+                        with st.spinner("Preparing photos..."):
+                            for up in ups:
+                                with tempfile.TemporaryDirectory() as td:
+                                    tmp = Path(td) / up.name
+                                    tmp.write_bytes(up.getbuffer())
+                                    base = model.slug(room.get("name") or "room").replace(" ", "_")
+                                    dst = unique_path(folder / "files" / "photos",
+                                                      f"{base}_{Path(up.name).stem}.jpg")
+                                    out = pages.prepare_photo(tmp, dst)
+                                rel = same_photo(out)  # uploaded before? reuse that file
+                                if rel in {p_["path"] for p_ in photos}:
+                                    st.session_state.toast = f"{up.name} is already in this room."
+                                    continue
+                                photos.append({"id": uid(), "path": rel,
+                                               "caption": "", "note": "", "crop": "center", "pos": 50})
+                        bump(f"photos.{rid}")
+                        st.rerun()
+                    st.divider()
+                    c1, c2, c3, _ = st.columns([1, 1, 1, 6])
+                    c1.button("↑", key=K(f"r.{rid}.up"), on_click=move, args=(rooms, ri, -1),
+                              help="Move room up")
+                    c2.button("↓", key=K(f"r.{rid}.dn"), on_click=move, args=(rooms, ri, 1),
+                              help="Move room down")
+                    with c3.popover("🗑️", help="Delete this room"):
+                        st.write(f"Delete **{room.get('name') or 'this room'}** and its photo list? "
+                                 "The photo files stay in the project folder.")
+                        st.button("Yes, delete", key=K(f"r.{rid}.rm"), type="primary",
+                                  on_click=rooms.pop, args=(ri,))
+
+            def add_room():
+                r = model.new_room()
+                r["id"] = uid()
+                rooms.append(r)
+
+            st.button("➕ Add room", on_click=add_room, type="primary")
+
+        with fc:
+            nav(3)
+
+# ------------------------------------------------------------------ build
+
+if tabs[5].open:  # only the open tab is drawn (faster)
+    with tabs[5]:
+        fc, PANES['build'] = panes()
+        with fc:
+            with dsec("Checks", key="b.checks"):
+                result = assemble.check(folder, data)
+                if result.problems:
+                    st.error("Fix these before building:\n\n" + "\n".join(f"- {p}" for p in result.problems))
+                marked = [(k_, v_) for k_, v_ in data.get("review", {}).items() if v_]
+                if marked:
+                    def go_review(label, tab):
+                        go_tab(tab if tab in TAB_LABELS else TAB_LABELS[0])
+                        st.session_state.scroll_top = False
+                        st.session_state.jump_to = review_slug(label)
+
+                    with st.container(key="reviewbox"):
+                        st.markdown("🚩 **Marked for review**")
+                        for m_, tab_ in marked:
+                            where = f"  ·  {tab_.split(' · ')[-1]}" if isinstance(tab_, str) else ""
+                            st.button(f"{m_}{where}", key=f"revgo.{review_slug(m_)}", type="tertiary",
+                                      icon=":material/arrow_forward:", on_click=go_review,
+                                      args=(m_, tab_ if isinstance(tab_, str) else ""))
+                if result.warnings:
+                    st.warning("Worth a look (you can still build):\n\n"
+                               + "\n".join(f"- {w}" for w in result.warnings))
+                if not result.problems and not result.warnings and not marked:
+                    st.success("Everything looks complete.")
+            with dsec("Output", key="b.output"):
+                field(P, "output_name", "Output file name (leave blank for the default)", "p.out",
+                      placeholder=model.default_output_name(data),
+                      help="The default comes from the file name pattern in ⚙️ Settings > General.")
+                st.caption(f"Saves to `{folder / 'output' / model.output_name(data)}`")
+                ok_ = "build_open_pdf"
+                if ok_ not in st.session_state:
+                    st.session_state[ok_] = bool(settings.get("open_after_build", False))
+                open_after = st.checkbox("Open the PDF after building", key=ok_,
+                                         help="Remembered on this PC.")
+                if open_after != bool(settings.get("open_after_build", False)):
+                    settings["open_after_build"] = open_after
+                    save_settings(settings)
+                if EDITING_TPL:
+                    st.info("Building is off while editing a template. Make a project from it "
+                            "(➕ New project) to build a packet.")
+                c1, c2 = st.columns(2)
+                if c1.button("📄 Build packet PDF", type="primary",
+                             disabled=bool(result.problems) or EDITING_TPL):
+                    model.save(folder, data)
+                    with st.spinner("Building..."):
+                        try:
+                            out, n = assemble.build(folder, data)
+                            st.session_state.last_build = (str(out), n)
+                            if open_after:
+                                open_in_explorer(Path(out))
+                        except assemble.FileInUse as e:
+                            st.session_state.last_build = None
+                            st.error(str(e))
+                        except Exception as e:  # noqa: BLE001
+                            st.session_state.last_build = None
+                            st.exception(e)
+                if c2.button("📝 Word copy", disabled=EDITING_TPL,
+                             help="An editable .docx of the Timeline and Project Details pages."):
+                    out = folder / "output" / (Path(model.output_name(data)).stem + " - Timeline and Project Details.docx")
+                    try:
+                        if assemble.in_use(out):
+                            raise PermissionError
+                        docx_export.export(data, out)
+                    except PermissionError:
+                        st.error(assemble.IN_USE_MSG.format(name=out.name))
+                    else:
+                        st.success(f"Saved {out.name} in the output folder. The packet is built from this "
+                               "form, so copy any wording changes back here too.")
+
+                lb = st.session_state.get("last_build")
+                if lb and Path(lb[0]).exists():
+                    out = Path(lb[0])
+                    size = out.stat().st_size / 1024 / 1024
+                    st.success(f"Built **{out.name}**: {lb[1]} pages, {size:.1f} MB")
+                    d1, d3, d2 = st.columns(3)
+                    d1.download_button("Download PDF", lambda out=out: out.read_bytes(), file_name=out.name,
+                                       mime="application/pdf")
+                    if d3.button("Open PDF"):
+                        open_in_explorer(out)
+                    if d2.button("Open output folder"):
+                        open_in_explorer(out.parent)
+
+        with fc:
+            nav(5)
+
+# ------------------------------------------------------------------ previews
+# Drawn last, after every field has been read, so each preview reflects the
+# latest edit even when it was made on another tab.
+
+@st.cache_data(max_entries=40, show_spinner=False)
+def render_section(kind: str, data_yaml: str, folder_str: str, room_id: str,
+                   needles: tuple, _mtimes: tuple):
+    d = yaml.safe_load(data_yaml)
+    if kind == "cover":
+        parts = assemble._parts(Path(folder_str), d)  # section list only, nothing rendered
+        contents = [(p.title, "-", p.level) for p in parts[1:]]
+        pdf = pages.cover_pdf(d, contents, 0)
+    elif kind == "timeline":
+        pdf = pages.timeline_pdf(d, 1, 0)
+    elif kind == "scope":
+        pdf = pages.scope_pdf(d, 1, 0)
+    else:
+        room = next(r for r in d["rooms"] if r.get("id") == room_id)
+        pdf = pages.room_pdf(room, Path(folder_str), d, 1, 0)
+    return preview.render(pdf, list(needles))
+
+
+@st.cache_data(max_entries=200, show_spinner=False)
+def thumb(path: str, mtime: float, all_pages: bool = False):
+    del mtime  # only part of the cache key, so a changed file gets a fresh thumbnail
+    return preview.thumbnail(path, width_px=260, first_only=not all_pages)
+
+
+prev_data = st.session_state.get("prev_data")
+new_changes = preview.changes(prev_data, data) if prev_data else {}
+if new_changes:
+    st.session_state.highlights = new_changes
+    st.session_state.fresh = set(new_changes)  # groups whose page should jump to the change
+else:
+    st.session_state.fresh = set()
+st.session_state.prev_data = copy.deepcopy(data)
+HL = st.session_state.get("highlights", {})
+data_yaml = yaml.safe_dump(data, sort_keys=False)
+
+
+def show_pages(pane, group: str, kind: str, room_id: str = ""):
+    needles = tuple(HL.get(group, []))
+    try:
+        images, marked = render_section(kind, data_yaml, str(folder), room_id, needles, ())
+    except Exception as e:  # noqa: BLE001
+        pane.error(f"Preview failed: {e}")
+        return
+    key = K(f"pv.{group}")
+    options = list(range(1, len(images) + 1))
+    if group in st.session_state.fresh and marked:
+        st.session_state[key] = marked[0] + 1
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = 1
+    with pane:
+        if len(images) > 1:
+            # labels must stay the same between runs, or the control resets to page 1
+            st.segmented_control("Page", options, key=key, format_func=lambda n: f"Page {n}")
+        page = st.session_state.get(key) or 1
+        st.image(images[page - 1], width="stretch")
+        if marked:
+            st.caption("Your latest change is highlighted in yellow"
+                       + (f" (page {', '.join(str(m + 1) for m in marked)})." if len(images) > 1 else "."))
+
+
+if st.session_state.get("show_preview", True):
+    # The preview fills the right side from the top bar to the bottom of the window and
+    # scrolls on its own; the pinned title and tab bar only span the form on the left.
+    st.html("""<style>
+      div[data-testid="stColumn"]:has(.pv-anchor) > div {
+        position: fixed !important; top: 3.75rem; bottom: 0; z-index: 95;
+        left: var(--pv-left, 60%); width: var(--pv-width, 38%) !important;
+        overflow-y: auto; padding: 1rem 1.75rem 1.5rem 1.75rem;
+        border-left: 1px solid rgba(128, 128, 128, .35); background: var(--app-bg, #fff);
+      }
+      [data-testid="stLayoutWrapper"]:has(> .st-key-projhead),
+      .st-key-main_tabs [role="tablist"] { width: var(--pv-form-w, 100%) !important; }
+      #rfp-pv-handle:hover { background: rgba(128, 128, 128, .25); }
+      div[data-testid="stColumn"]:has(.pv-anchor) [data-testid="stMarkdownContainer"]:has(.pv-anchor) p {
+        font-size: 1.35rem; font-weight: 700; }
+    </style>""")
+    pv_head = "Preview<span class='pv-anchor'></span>"
+    PV_HELP = "Page numbers are filled in when the packet is built."
+    for _kind in ("cover", "timeline", "scope"):
+        if PANES.get(_kind) is not None:
+            PANES[_kind].markdown(pv_head, unsafe_allow_html=True, help=PV_HELP)
+            show_pages(PANES[_kind], _kind, _kind)
+
+    if PANES.get("rooms") is not None:
+        with PANES["rooms"]:
+            st.markdown(pv_head, unsafe_allow_html=True, help=PV_HELP)
+            if data["rooms"]:
+                ids = [r["id"] for r in data["rooms"]]
+                names = {r["id"]: r.get("name") or "New room" for r in data["rooms"]}
+                rkey = K("pv.room")
+                changed = [g.split(":", 1)[1] for g in st.session_state.fresh if g.startswith("room:")]
+                if changed and changed[0] in ids:
+                    st.session_state[rkey] = changed[0]
+                if st.session_state.get(rkey) not in ids:
+                    st.session_state[rkey] = ids[0]
+                if len(ids) > 1:
+                    st.selectbox("Room", ids, key=rkey, format_func=lambda i: names[i])
+                rid = st.session_state[rkey]
+        if data["rooms"]:
+            show_pages(PANES["rooms"], f"room:{rid}", "room", rid)
+        else:
+            PANES["rooms"].caption("Add a room to see its photo page.")
+
+    if PANES.get("files") is not None:
+        with PANES["files"]:
+            st.markdown(pv_head, unsafe_allow_html=True, help=PV_HELP)
+            st.caption("First page of each attached PDF, in packet order.")
+            f = data["files"]
+            items = ([("Bill of Materials", p) for p in f["bom"]]
+                     + [("Line Drawings", p) for p in f["drawings"]]
+                     + [("Architectural Drawings", p) for p in f["architectural"]]
+                     + [(d.get("label") or Path(d["path"]).stem, d["path"]) for d in f["product_docs"]])
+            if not items:
+                st.caption("Nothing attached yet.")
+            for i, (label, rel) in enumerate(items):
+                p = folder / rel
+                if i % 2 == 0:
+                    cols = st.columns(2)
+                with cols[i % 2]:
+                    if p.exists():
+                        try:
+                            imgs, n = thumb(str(p), p.stat().st_mtime)
+                            st.image(imgs[0], width="stretch")
+                            st.caption(f"{label} · {n} page{'s' if n != 1 else ''}")
+                        except Exception:  # noqa: BLE001
+                            st.caption(f"{label}: can't preview this PDF")
+                    else:
+                        st.caption(f"{label}: file missing")
+
+    if PANES.get("build") is not None:
+        with PANES["build"]:
+            st.markdown(pv_head, unsafe_allow_html=True, help=PV_HELP)
+            lb = st.session_state.get("last_build")
+            if lb and Path(lb[0]).exists():
+                out = Path(lb[0])
+                st.caption(f"Every page of the last build ({lb[1]} pages).")
+                imgs, _ = thumb(str(out), out.stat().st_mtime, all_pages=True)
+                for i, im in enumerate(imgs):
+                    if i % 3 == 0:
+                        cols = st.columns(3)
+                    with cols[i % 3]:
+                        st.image(im, width="stretch")
+                        st.caption(str(i + 1))
+            else:
+                st.caption("Build the packet to see every page here.")
+
+# ------------------------------------------------------------------ autosave
+
+save_library_if_changed()
+dump = yaml.safe_dump(data, sort_keys=False)
+if dump != st.session_state.get("saved"):
+    model.save(folder, data)
+    st.session_state.saved = dump

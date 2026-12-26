@@ -1,0 +1,110 @@
+"""The form: every tab and page draws, and the main edits work (Streamlit AppTest)."""
+import yaml
+
+from conftest import PROJECT, ok, sidebar_page, start_app
+from packet import library
+
+TABS = ["1 · Project", "2 · Timeline", "3 · Details", "4 · Rooms", "5 · Files", "6 · Build"]
+
+
+def test_every_tab_draws(data_root):
+    at = start_app(data_root)
+    for tab in TABS:
+        at.session_state["main_tabs"] = tab
+        ok(at)
+
+
+def test_settings_pages_and_back(data_root):
+    at = start_app(data_root)
+    at.session_state["main_tabs"] = "3 · Details"
+    ok(at)
+    for page in ("Defaults", "Pick Lists", "Settings"):
+        sidebar_page(at, page)
+    [b for b in at.button if "Back to project" in b.label][0].click().run()
+    assert not at.exception
+    assert at.session_state["main_tabs"] == "3 · Details"
+
+
+def test_pick_list_buildings_short_names(data_root):
+    at = start_app(data_root)
+    sidebar_page(at, "Pick Lists")
+    for sec in ("Video", "OFE", "Buildings"):
+        at.session_state["pl_tabs"] = sec
+        ok(at)
+    [t for t in at.text_area if t.label == "Add to the Buildings list"][0].input(
+        "Science Building | SCI\nArts Center (TC)\nArts Building")
+    [b for b in at.button if b.label == "Add to list"][0].click().run()
+    assert not at.exception
+    lib = at.session_state["lib"]
+    assert "Science Building" in lib["picklists"]["Buildings"]
+    assert lib["building_short"]["Science Building"] == "SCI"
+    assert lib["building_short"]["Arts Center"] == "TC"
+
+
+def test_include_toggles_hide_sections(data_root):
+    from conftest import pdf_text
+    from packet import assemble
+    import yaml as _y
+    f = data_root / PROJECT / "project.yaml"
+    raw = _y.safe_load(f.read_text())
+    raw["scope"]["deinstallation"] = [{"qty": None, "item": "Old projector ZZQ"}]
+    raw["scope"]["include_deinstallation"] = True
+    f.write_text(_y.safe_dump(raw, sort_keys=False))
+    at = start_app(data_root)
+    at.session_state["main_tabs"] = "3 · Details"
+    ok(at)
+
+    def text():
+        out, _ = assemble.build(data_root / PROJECT, at.session_state["data"],
+                                data_root / PROJECT / "t.pdf")
+        return " ".join(pdf_text(out))
+    assert "ZZQ" in text()
+    [c for c in at.checkbox if c.label == "Include Deinstallation section"][0].uncheck().run()
+    assert not at.exception
+    assert "ZZQ" not in text()
+    [c for c in at.checkbox if c.label == "Include Furniture section"][0].uncheck().run()
+    assert at.session_state["data"]["scope"]["include_furniture"] is False
+
+
+def test_photo_nudge_uses_step_setting(data_root):
+    at = start_app(data_root)
+    sidebar_page(at, "Settings")
+    [n for n in at.number_input if n.label == "Position arrow step"][0].set_value(5).run()
+    [b for b in at.button if "Back to project" in b.label][0].click().run()
+    at.session_state["main_tabs"] = "4 · Rooms"
+    ok(at)
+    before = at.session_state["data"]["rooms"][0]["photos"][0].get("pos", 50)
+    [b for b in at.button if b.label == "›"][0].click().run()
+    assert not at.exception
+    assert at.session_state["data"]["rooms"][0]["photos"][0]["pos"] == before + 5
+
+
+def test_reset_defaults_and_pick_lists(data_root):
+    at = start_app(data_root)
+    lib = at.session_state["lib"]
+    lib["general"]["org"] = "X Org"
+    lib["picklists"]["Video"].append("ZZ test")
+    ok(at)
+    for page, kind in (("Defaults", "wording"), ("Pick Lists", "picklists")):
+        sidebar_page(at, page)
+        [b for b in at.button if b.key == f"reset_{kind}"][0].click().run()
+        [b for b in at.button if b.key == f"reset_{kind}_yes"][0].click().run()
+        assert not at.exception
+    assert "ZZ test" not in at.session_state["lib"]["picklists"]["Video"]
+
+
+def test_library_saves_and_loads(data_root):
+    at = start_app(data_root)
+    at.session_state["lib"]["general"]["contact_notes"] = "Test note"
+    library.save(data_root, at.session_state["lib"])
+    raw = yaml.safe_load((data_root / library.LIB_FILE).read_text())
+    assert {"general", "picklists", "timeline"} <= set(raw)
+    assert library.load(data_root)["general"]["contact_notes"] == "Test note"
+
+
+def test_review_flag_listed_on_build(data_root):
+    at = start_app(data_root)
+    at.session_state["data"].setdefault("review", {})["Video"] = "3 · Details"
+    at.session_state["main_tabs"] = "6 · Build"
+    ok(at)
+    assert any("Video" in b.label for b in at.button)

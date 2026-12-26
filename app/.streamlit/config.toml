@@ -1,0 +1,19 @@
+[server]
+maxUploadSize = 500
+headless = false
+showEmailPrompt = false
+port = 8501
+address = "localhost"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"
+
+# Light and dark themes: the ⋮ menu (top right) lets you switch between them.
+[theme.light]
+primaryColor = "#1F3864"
+
+[theme.dark]
+primaryColor = "#8FB3E8"

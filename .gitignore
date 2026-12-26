@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+# Made on each PC or by the build; never kept in the repo
+python/
+data/
+backups/
+dist/
+Projects/
+*.zip
+.pytest_cache/

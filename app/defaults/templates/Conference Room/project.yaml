@@ -1,0 +1,244 @@
+project:
+  title: Standard Conference Room Upgrade
+  rooms: ''
+  org: ''
+  year: ''
+  output_name: ''
+  cover_line: 'Request for Proposal: AV Contractor'
+  room_list: []
+timeline:
+  phases:
+  - phase: Project Preparation Phase
+    milestones:
+    - key: assessment
+      title: Initial Project Assessment and Planning
+      date: Now - TBD
+      bullets:
+      - Review project scope and requirements.
+      - Begin preliminary design concepts based on provided line drawing, bill of materials, and reference
+        documents.
+      start: Now
+      end: TBD
+    - key: quote
+      title: Submission of Quote
+      date: TBD
+      bullets:
+      - Finalize and submit detailed quotations for the entire project, including labor, materials, and
+        time estimates.
+      linked: true
+  - phase: Vendor Selection Phase
+    milestones:
+    - key: selection
+      title: Vendor Selection
+      date: TBD
+      bullets:
+      - Await decision on vendor selection.
+      - If selected, proceed to detailed project planning and coordination meetings.
+  - phase: Project Execution Phase
+    milestones:
+    - key: planning
+      title: Detailed Planning and Procurement
+      date: Post-Selection - TBD
+      bullets:
+      - Finalize project plans and timelines in detail.
+      - Begin procurement of all necessary AV equipment and materials as per the bill of materials.
+      - Prepare teams and schedule work in alignment with room availability and project timeline.
+      start: Post-Selection
+      end: TBD
+    - key: review
+      title: Line Drawing and Work Schedule Review Meeting
+      date: TBD
+      bullets:
+      - Deliverables at this meeting will include precise placement of outlets and/or data if needed to
+        be installed, if electrician needed, timeline requirements for our Facilities team.
+      linked: true
+    - key: kickoff
+      title: Project Pre-Kick Off Meeting
+      date: TBD
+      bullets:
+      - Ensure all preparatory work (e.g., infrastructure readiness, preliminary setup) is completed.
+    - key: install
+      title: Installation and Configuration
+      date: TBD
+      bullets:
+      - Execute installation of AV equipment according to the finalized designs and specifications.
+      - Configure and test AV systems to ensure they meet the required standards and functionality.
+      start: ''
+      end: ''
+  - phase: Project Completion and Handover Phase
+    milestones:
+    - key: handover
+      title: Final Testing and Handover
+      date: TBD
+      bullets:
+      - Conduct thorough testing of AV installation in {rooms}.
+      - Provide training to relevant staff on the operation and maintenance of the new AV systems.
+      - Complete any final adjustments and hand over the upgraded room(s) to the client.
+      linked: true
+    - key: closure
+      title: Project Closure
+      date: Post Handover
+      bullets:
+      - Submit final project documentation, including as-built drawings, IP/credential lists, and any
+        maintenance guides.
+      - Conduct a project debrief with the client to ensure satisfaction and gather feedback for future
+        projects.
+      - Create and provide a PDF training guide that meets accessibility standards.
+      linked: true
+  firm_install: false
+  note_rough: All dates are rough estimates.
+  note_firm: All dates are rough estimates except installation window.
+scope:
+  design_intent: 'This is a premier campus conference room intended for executive meetings, external presentations,
+    and hybrid collaboration. The system design should prioritize reliability, simplicity of use, and
+    clear mode switching between in-room presentation and BYOD conferencing.
+
+    The room shall not include a dedicated room-based conferencing compute (e.g., Microsoft Teams Rooms).
+    All conferencing shall be BYOD-based via Barco ClickShare.'
+  requirements:
+    Video: '2 Samsung QM98C primary displays with independently selectable sources (wall mount)
+
+      1 Samsung QM65C rear display with independently selectable source (ceiling mount)'
+    Audio: 'Biamp TesiraFORTE x400 series DSP
+
+      Ceiling mounted microphones (3) and speakers (6) to provide adequate room coverage
+
+      Secondary audio output to feed OFE Williams Sound WIR TX75/b assisted listening device'
+    Conferencing: 'BYOD conferencing using ClickShare CX-50 Gen 2
+
+      - Content sharing outside of meetings using ClickShare
+
+      - Clearly defined system behavior and user interaction for in-room presentation mode versus BYOD
+      conferencing mode
+
+      Two (2) auto-tracking PTZ cameras
+
+      - Aver TR315 front wall-mounted
+
+      - Aver TR535N rear ceiling-mounted
+
+      - Camera switching managed via Aver MT300N NDI Matrix Tracking Box'
+    Control: 'Extron based switching/control
+
+      - Extron programming shall be a custom implementation appropriate for a premier conference room
+      environment. Extron control code will be provided by the Owner to be used as a reference for
+      GUI and core user interactions (where applicable).
+
+      Integrated control of OFE solar and blackout window shades via Extron program
+
+      Extron DTP CrossPoint 84 4K IPCP Q MA 70 Matrix Switcher
+
+      OFE Extron TLP Pro 1025T control surface
+
+      Netgear AV line network switch
+
+      - Network switch shall connect to the Owner''s AV VLAN via preconfigured wall jack
+
+      - Owner will provide usable IP range for static IPs'
+  furniture:
+  - qty: null
+    item: AVFI PDX21-FF Executive Podium with Pocket Doors
+    details: Hayward Cherry Thermowrap (HCT); DIR9200-12 - 12U Drop-In Rack; C900S - Single Adjustable
+      Monitor Arm - Right side; GRC60B - 60mm Round Grommets x2 - Left & right sides; CUB22 - Power Panel
+      - Left side; MAGKEY - Additional key for hidden locks
+    ofe: false
+  - qty: null
+    item: AVFI CR2000EX Dual Rack Credenza
+    details: Hayward Cherry Thermowrap (HCT); MAGKEY - Additional key for hidden locks
+    ofe: false
+  ofe:
+  - qty: 1
+    item: Dell AIO Room PC
+    installed: false
+  - qty: 1
+    item: Barco ClickShare CX-50 Gen 2
+    installed: false
+  - qty: 1
+    item: Epson ELPDC21 Document Camera
+    installed: false
+  - qty: 1
+    item: Extron TLP Pro 1025T Touchpanel
+    installed: false
+  - qty: 2
+    item: Extron DTP R HWP 4K 231 D (60-1531-13) Receivers
+    installed: false
+  - qty: 4
+    item: Extron DTP HDMI 4K 230 Tx (60-1271-12) Transmitters
+    installed: false
+  - qty: 2
+    item: Extron DTP HDMI 4K 230 Rx (60-1271-13) Receivers
+    installed: false
+  - qty: 2
+    item: Chief LTMU main display wall mounts
+    installed: true
+  - qty: 1
+    item: Chief MCM1U rear display ceiling mount
+    installed: true
+  - qty: 1
+    item: Vaddio 535-2000-292 rear ceiling PTZ camera mount
+    installed: true
+  - qty: 1
+    item: William Sound WIR TX75/b assisted listening transmitter
+    installed: true
+  deinstallation:
+  - qty: 2
+    item: 90" wall mounted displays (reuse LTMU mounts if possible)
+  - qty: 1
+    item: 55" ceiling mounted display (reuse MCM1U mount if possible)
+  - qty: 1
+    item: Wall mounted Polycom HDX-8000-1080 camera plus mount
+  - qty: 1
+    item: Ceiling mounted Polycom EagleEye III camera (reuse Vaddio mount if possible)
+  - qty: 1
+    item: Short throw Epson projector plus mount
+  - qty: 2
+    item: Wall mounted JBL Control 25 speakers
+  - qty: 1
+    item: Ceiling mounted ClearOne 910-001-003 mic array plus mount
+  - qty: null
+    item: All existing cabling except runs associated with the WIR TX/75/b assisted listening device
+  deliverables: 'Detailed quotation ({quote})
+
+    Final project plan and estimated installation time needed for scheduling (post-selection)
+
+    Installed and configured AV systems in {rooms} ({handover})
+
+    Demonstration of all requested features as part of final acceptance
+
+    All project documentation including as-built drawings, equipment list/manuals, IP provisioning, admin
+    credentials, and any system code/programming files (at project closure)
+
+    PDF user documentation
+
+    Manufacturer warranty information for all installed equipment (at project closure)'
+  notes_on:
+  - Items on the provided bill of materials are open to suggested replacements upon approval.
+  - OFE equipment may be substituted with approval from the Owner when required to support proposed
+    equipment.
+  - All control system programming produced for this project, including uncompiled source code, becomes
+    the property of the Owner.
+  extra_notes: Full equipment list in attached BOM (except furniture).
+  av_sources: 'OFE Room PC (Default)
+
+    OFE Document Camera
+
+    OFE ClickShare CX-50 Gen 2
+
+    HDMI Input'
+  include_control: true
+  furniture_note: See attached documents for pre-filled order forms and datasheets
+  per_room_line: true
+submission:
+  enabled: false
+  send_to: ''
+  questions_to: ''
+  site_walk: false
+  other: ''
+files:
+  bom: []
+  drawings: []
+  architectural: []
+  product_docs: []
+rooms: []
+_dash: true
+_av_sources: true

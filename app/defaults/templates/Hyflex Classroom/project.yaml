@@ -1,0 +1,222 @@
+project:
+  title: Standard Hyflex Classroom Upgrade
+  rooms: ''
+  org: ''
+  year: ''
+  output_name: ''
+  cover_line: 'Request for Proposal: AV Contractor'
+  room_list: []
+timeline:
+  phases:
+  - phase: Project Preparation Phase
+    milestones:
+    - key: assessment
+      title: Initial Project Assessment and Planning
+      date: Now - TBD
+      bullets:
+      - Review project scope and requirements.
+      - Begin preliminary design concepts based on provided line drawing, bill of materials, and desk
+        drawings.
+      start: Now
+      end: TBD
+    - key: quote
+      title: Submission of Quote
+      date: TBD
+      bullets:
+      - Finalize and submit detailed quotations for the entire project, including labor, materials, and
+        time estimates.
+      linked: true
+  - phase: Vendor Selection Phase
+    milestones:
+    - key: selection
+      title: Vendor Selection
+      date: TBD
+      bullets:
+      - Await decision on vendor selection.
+      - If selected, proceed to detailed project planning and coordination meetings.
+  - phase: Project Execution Phase
+    milestones:
+    - key: planning
+      title: Detailed Planning and Procurement
+      date: Post-Selection - TBD
+      bullets:
+      - Finalize project plans and timelines in detail.
+      - Begin procurement of all necessary AV equipment and materials as per the bill of materials.
+      - Prepare teams and schedule work in alignment with room availability and project timeline.
+      start: Post-Selection
+      end: TBD
+    - key: review
+      title: Line Drawing and Work Schedule Review Meeting
+      date: TBD
+      bullets:
+      - Deliverables at this meeting will include precise placement of outlets and/or data if needed to
+        be installed, if electrician needed, timeline requirements for our Facilities team.
+      linked: true
+    - key: kickoff
+      title: Project Pre-Kick Off Meeting
+      date: TBD
+      bullets:
+      - Ensure all preparatory work (e.g., infrastructure readiness, preliminary setup) is completed.
+    - key: install
+      title: Installation and Configuration
+      date: TBD
+      bullets:
+      - Execute installation of AV equipment according to the finalized designs and specifications.
+      - Configure and test AV systems to ensure they meet the required standards and functionality.
+      start: ''
+      end: ''
+  - phase: Project Completion and Handover Phase
+    milestones:
+    - key: handover
+      title: Final Testing and Handover
+      date: TBD
+      bullets:
+      - Conduct thorough testing of AV installation in {rooms}.
+      - Provide training to relevant staff on the operation and maintenance of the new AV systems.
+      - Complete any final adjustments and hand over the upgraded room(s) to the client.
+      linked: true
+    - key: closure
+      title: Project Closure
+      date: Post Handover
+      bullets:
+      - Submit final project documentation, including as-built drawings, IP/credential lists, and any
+        maintenance guides.
+      - Conduct a project debrief with the client to ensure satisfaction and gather feedback for future
+        projects.
+      - Create and provide a PDF training guide that meets accessibility standards.
+      linked: true
+  firm_install: true
+  note_rough: All dates are rough estimates.
+  note_firm: All dates are rough estimates except installation window.
+scope:
+  design_intent: ''
+  requirements:
+    Video: 'One (1) OFE Epson L520U projector for primary instructional display
+
+      Two (2) 65" displays for viewing remote participants in front and back of room
+
+      - When not in a call displays should mirror primary display'
+    Audio: 'OFE Biamp TesiraFORTE x400 series DSP
+
+      OFE ceiling mounted microphones (2)/speakers (4)'
+    Conferencing: 'One (1) wall mounted PTZ camera (Rally Cam Streamline Kit)
+
+      Teams Rooms for Windows compute device (Lenovo ThinkSmart Core Gen 2)
+
+      - Teams Rooms license and account to be provided by the Owner
+
+      Automatic content sharing to Teams depending on selected source'
+    Control: 'Extron based switching/control
+
+      - Current Extron program files will be provided by the Owner. While some changes are expected
+      to accommodate specific room requirements, wholesale rewrites are not anticipated.
+
+      Extron IPCP Pro 350 xi LL control processor
+
+      Control surface (Logitech Tap) for combined MTR and Extron controls via LinkLicense
+
+      Netgear AV line network switch
+
+      - All relevant devices (as shown in drawings) shall connect to the Owner''s AV VLAN
+
+      - Owner will provide usable IP range for static IPs'
+  furniture:
+  - qty: null
+    item: Standing Desk
+    details: ''
+    ofe: true
+  - qty: null
+    item: 14U Equipment Rack
+    details: ''
+    ofe: true
+  ofe:
+  - qty: 1
+    item: AIO Room PC
+    installed: false
+  - qty: 1
+    item: Epson DC-21 Document Camera
+    installed: false
+  - qty: 1
+    item: Airtame 3
+    installed: false
+  - qty: 1
+    item: Extron SW4 HD 4K PLUS (60-1604-01)
+    installed: false
+  - qty: 1
+    item: Extron DTP3 T 202 (60-1869-62)
+    installed: false
+  - qty: 2
+    item: Extron DTP R HWP 4K 231 D (60-1531-13)
+    installed: false
+  - qty: 2
+    item: Extron DTP HDMI 4K 230 Tx (60-1271-12)
+    installed: false
+  - qty: 2
+    item: Extron DA2 HD 8K AE (60-1870-12)
+    installed: false
+  - qty: 1
+    item: Biamp MRB-L-X400-C-IC6 certified meeting room bundle (950.1805.900)
+    installed: false
+  - qty: 1
+    item: Epson PowerLite L520U projector
+    installed: false
+  - qty: 1
+    item: Chief SYSAUW projector mount
+    installed: true
+  - qty: 1
+    item: Furman M4320-PRO
+    installed: false
+  - qty: 1
+    item: Furman D10-PFP
+    installed: false
+  - qty: 1
+    item: Da-lite Contour Electrol 16:10 (50x80) Screen with Low Voltage Control
+    installed: true
+  - qty: 1
+    item: Standing Desk and 14U Equipment Rack (details attached)
+    installed: false
+  deinstallation: []
+  deliverables: 'Detailed quotation ({quote})
+
+    Final project plan and estimated installation time needed for scheduling (post-selection)
+
+    Installed and configured AV systems in {rooms} ({handover})
+
+    Demonstration of all requested features as part of final acceptance
+
+    All project documentation including as-built drawings, equipment list/manuals, IP provisioning, admin
+    credentials, and any system code/programming files (at project closure)
+
+    PDF user documentation
+
+    Manufacturer warranty information for all installed equipment (at project closure)'
+  notes_on:
+  - Full equipment list in attached BOM.
+  - Items on the provided bill of materials are open to suggested replacements upon approval.
+  - All control system programming produced for this project, including uncompiled source code, becomes
+    the property of the Owner.
+  extra_notes: ''
+  av_sources: 'OFE Room PC (Default)
+
+    OFE Document Camera
+
+    OFE Airtame 3
+
+    HDMI Input'
+  include_control: true
+  furniture_note: See attached documents for more information
+  per_room_line: true
+submission:
+  enabled: false
+  send_to: ''
+  questions_to: ''
+  site_walk: false
+  other: ''
+files:
+  bom: []
+  drawings: []
+  architectural: []
+  product_docs: []
+rooms: []
+_dash: true
+_av_sources: true
