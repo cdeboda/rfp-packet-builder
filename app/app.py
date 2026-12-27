@@ -2605,22 +2605,30 @@ with _projhead:
         [f"**Year:** {_yr}" if _yr else "**Year:** :gray[not set]",
          f"**Rooms:** {_rm}" if _rm else "**Rooms:** :gray[none yet]"]))
 st.html(STICKY_JS, unsafe_allow_javascript=True)
-if st.session_state.get("clashes"):
+PANES: dict = {}
+
+
+def clash_notice() -> None:
+    """Until OK is clicked: what was changed in two windows at once."""
+    if not st.session_state.get("clashes"):
+        return
     with st.container(border=True):
         st.warning("**This project was changed in two windows at once.** Changes from both were kept, except "
                    "where both changed the same thing. Those have this window's version:\n\n"
                    + "\n".join(f"- {md_escape(c)}" for c in dict.fromkeys(st.session_state.clashes))
                    + "\n\nThe other version is the newest one under **Project actions > ↩️ Restore a backup**.")
         st.button("OK", key="clashes.ok", on_click=lambda: st.session_state.__setitem__("clashes", []))
-PANES: dict = {}
 
 
 def panes():
     """Form on the left, page preview on the right (when the preview is on)."""
     if st.session_state.get("show_preview", True):
         left, right = st.columns([5, 4], gap="large")
-        return left, right
-    return st.container(), None
+    else:
+        left, right = st.container(), None
+    with left:
+        clash_notice()
+    return left, right
 
 st.html(PANEL_CSS)
 SETTINGS_SRC = "📝 Defaults"

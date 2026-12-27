@@ -64,7 +64,7 @@ def test_same_field_in_two_windows_warns_and_backs_up(data_root):
     [t for t in at.text_input if t.label == "Project title"][0].input("My title").run()
     assert not at.exception, at.exception
     assert model.load(folder)["project"]["title"] == "My title"
-    assert "two windows" in text(at) and "Project: title" in text(at)
+    assert "two windows" in text(at) and "Project\\: title" in text(at)  # shown as Project: title
     assert any(model.load_file(b)["project"]["title"] == "Other title" for b in model.project_backups(folder))
 
 

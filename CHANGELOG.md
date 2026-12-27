@@ -2,7 +2,7 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.3.0 (2026-12-27)
 - **New:** Revisions (off unless you tick it on the Project tab, under Cover Page): prints Rev 2, its date and what changed on the cover, and adds Rev 2 to the page footers and the file name.
 - **New:** Project actions > Restore a backup puts a project back the way it was at an earlier time.
 - **New:** Project actions can rename a project, or delete it to the Recycle Bin.
