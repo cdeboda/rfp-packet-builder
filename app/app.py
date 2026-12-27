@@ -905,7 +905,7 @@ def qty_table(rows: list, name: str, lib: dict, section: str, installed: bool,
 def render_templates(lib: dict, root: Path) -> None:
     """Settings > Templates: one row per template, to make it the default, edit it or delete it."""
     tpls = list_templates(root)
-    st.caption("The one you pick is chosen automatically for new projects. To save a new template, open "
+    st.caption("The default is chosen automatically for new projects. To save a new template, open "
                "a project and use **Project actions > 💾 Save as template** in the sidebar.",
                help=f"Templates are saved in `{templates_dir(root)}`.")
     if st.session_state.get("tpl_left"):
@@ -940,17 +940,20 @@ def render_templates(lib: dict, root: Path) -> None:
             lib["default_template"] = ""
 
     with st.container(border=True):
-        st.markdown(f"##### Your templates :gray[({len(names)})]")
+        cols = [7, 1, 1, 1]
+        c1, c2, _, _ = st.columns(cols, vertical_alignment="bottom")
+        c1.markdown(f"##### Your templates :gray[({len(names)})]")
+        c2.caption("Default", text_alignment="center")
         for name in ["", *names]:  # "" is Blank: no default template
             on = lib["default_template"] == name
-            c1, c2, c3 = st.columns([8, 1, 1], vertical_alignment="center")
-            with c1.container(horizontal=True, gap="small", vertical_alignment="center"):
-                st.button(md_escape(name) or "Blank", key=f"tpl_pick.{name}", type="tertiary",
+            c1, cd, c2, c3 = st.columns(cols, vertical_alignment="center")
+            label = md_escape(name) or "Blank"
+            c1.markdown(f"**{label}**" if on else label)
+            with cd.container(horizontal_alignment="center"):
+                st.button("", key=f"tpl_pick.{name}", type="tertiary",
                           icon=f":material/radio_button_{'checked' if on else 'unchecked'}:",
                           help="The default for new projects" if on else "Make this the default",
                           on_click=pick, args=(name,))
-                if on:
-                    st.badge("Default", color="blue", width="content")
             if not name:
                 continue
             c2.button("✏️", key=f"tpl_edit.{name}", on_click=start_edit, args=(name,),

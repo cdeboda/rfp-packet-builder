@@ -2,6 +2,9 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- Settings > Templates: the default circle is now beside the edit and delete buttons.
+
 ## v2.2.1 (2026-12-26)
 - Settings > Templates is one list: pick the default, edit or delete a template right on its row.
 - After deleting a template, file or room, the delete question closes instead of moving on to the next one.
