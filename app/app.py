@@ -407,7 +407,7 @@ def _file_refs(data: dict) -> list[str]:
             + [d_["path"] for d_ in f["product_docs"]])
 
 
-def delete_popover(host, key: str, help: str):
+def delete_popover(host, key: str, help: str | None = None):
     """The 🗑️ button that asks first. Each has its own open/closed state: without it, the question
     stayed open after a delete and moved on to the next item in the list."""
     return host.popover("🗑️", help=help, key=key + ".ask", on_change="rerun")
@@ -972,14 +972,12 @@ def render_templates(lib: dict, root: Path) -> None:
             with cd:
                 st.button("", key=f"tpl_pick.{name}", type="tertiary",
                           icon=f":material/radio_button_{'checked' if on else 'unchecked'}:",
-                          help="The default for new projects" if on else "Make this the default",
                           on_click=pick, args=(name,))
             if not name:
                 continue
-            c2.button("✏️", key=f"tpl_edit.{name}", on_click=start_edit, args=(name,),
-                      help="Edit this template in the normal tabs. Changes save straight into it. "
-                           "Projects already made from it are not affected.")
-            with delete_popover(c3, f"tpl_del.{name}", "Delete this template"):
+            # no hover tips on these rows: they covered the row above, and the headings name them
+            c2.button("✏️", key=f"tpl_edit.{name}", on_click=start_edit, args=(name,))
+            with delete_popover(c3, f"tpl_del.{name}"):
                 st.write(f"Delete the template **{md_escape(name)}**? Projects already made from it are "
                          "not affected. This can't be undone.")
                 st.button("Yes, delete", key=f"tpl_del.{name}", type="primary",
