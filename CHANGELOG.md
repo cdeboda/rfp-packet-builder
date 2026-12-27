@@ -3,7 +3,21 @@
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
 ## Unreleased
+- **New:** Revisions (off unless you tick it on the Project tab, under Cover Page): prints Rev 2, its date and what changed on the cover, and adds Rev 2 to the page footers and the file name.
+- **New:** Project actions > Restore a backup puts a project back the way it was at an earlier time.
+- **New:** Project actions can rename a project, or delete it to the Recycle Bin.
+- **New:** The Build tab warns when timeline dates are out of order or already past.
+- **Changed:** Your lists, wording and settings are backed up automatically too, in a Settings Backups folder in your data folder.
+- **Changed:** Each item marked for review on the Build tab has a Clear button.
+- **Changed:** The full download is about 58 MB smaller once unzipped: parts of libraries the builder never uses are left out.
 - **Changed:** Every line in the changelog starts with New, Changed or Fixed.
+- **Fixed:** The same project (or Settings) open in two windows no longer overwrites changes: both are kept, and you're told if both changed the same thing in a project.
+- **Fixed:** A damaged project or settings file no longer shows a raw error; the builder offers to go back to a backup.
+- **Fixed:** A password-protected PDF is listed under Checks, instead of the build failing.
+- **Fixed:** Characters Windows doesn't allow in a typed file name (like : or ?) no longer make the build fail.
+- **Fixed:** A room deleted on the Rooms tab no longer comes back.
+- **Fixed:** A room's Review tick follows the room when it's renamed, and goes when it's deleted.
+- **Fixed:** A photo that can't be read is skipped with a message, instead of showing a raw error.
 
 ## v2.2.4 (2026-12-26)
 - **Changed:** Settings > Templates: no more hover tips on the rows, since they covered the row above.

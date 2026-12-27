@@ -1,10 +1,31 @@
-"""The full zip leaves out pydeck and altair (see build/make_python.py): the app must not need them."""
+"""The full zip leaves out some libraries and parts of others (see build/make_python.py): the app must not
+need them."""
 import os
 import subprocess
 import sys
 import textwrap
 
 from conftest import REPO
+
+
+def test_prune_takes_only_what_is_listed(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_python", REPO / "build" / "make_python.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    site = tmp_path / "Lib" / "site-packages"
+    js = "streamlit/static/static/js/"
+    keep = ["pyarrow/arrow.dll", "pyarrow/arrow_compute.dll", "pyarrow/lib.cp313-win_amd64.pyd", "PIL/_webp.pyd",
+            "PIL/_imaging.cp313-win_amd64.pyd", js + "index.abc.js", "numpy/__init__.py"]
+    drop = ["pyarrow/arrow_flight.dll", "pyarrow/arrow_s3.dll", "pyarrow/_flight.cp313-win_amd64.pyd",
+            "pyarrow/arrow.lib", "pyarrow/include/arrow/api.h", "PIL/_avif.cp313-win_amd64.pyd",
+            js + "PlotlyChart.abc.js", js + "elk-X.abc.js", "altair/__init__.py"]
+    for name in keep + drop:
+        (site / name).parent.mkdir(parents=True, exist_ok=True)
+        (site / name).write_text("x")
+    tool.prune(tmp_path)
+    assert all((site / n).exists() for n in keep)
+    assert not any((site / n).exists() for n in drop)
 
 
 def test_app_runs_without_pruned_libraries(data_root, tmp_path):
@@ -14,7 +35,10 @@ def test_app_runs_without_pruned_libraries(data_root, tmp_path):
         import sys
         class _Block:
             def find_spec(self, name, path=None, target=None):
-                if name.split('.')[0] in ('pydeck', 'altair'):
+                if name.split('.')[0] in ('pydeck', 'altair') or name in (
+                        'pyarrow._flight', 'pyarrow._s3fs', 'pyarrow._substrait', 'pyarrow._orc',
+                        'pyarrow._gcsfs', 'pyarrow._azurefs', 'pyarrow._hdfs',
+                        'pyarrow._parquet_encryption', 'PIL._avif'):
                     raise ImportError('left out of the full zip: ' + name)
         sys.meta_path.insert(0, _Block())
     """))

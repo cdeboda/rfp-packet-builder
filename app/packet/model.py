@@ -20,6 +20,8 @@ from pathlib import Path
 import yaml
 
 from . import defaults as D
+from . import safety
+from .safety import Damaged
 
 PROJECT_FILE = "project.yaml"
 FILE_DIRS = ["bom", "drawings", "architectural", "product_docs", "photos"]
@@ -37,6 +39,7 @@ def new_project(title: str = "", rooms: str = "") -> dict:
             "room_list": [],
             "buildings": [],  # all the project's buildings; rooms pick one (blank = the first)
             "building_short": {},  # short names for the buildings above (from Settings)
+            "revision": {"on": False, "number": "2", "date": "", "changes": ""},  # a packet sent again
         },
         "timeline": {
             "phases": copy.deepcopy(D.TIMELINE),
@@ -418,9 +421,20 @@ def room_area(dimensions: str) -> int | None:
     return round(a * b) if a and b else None
 
 
+def load_file(path: Path) -> dict:
+    """A project file (or a backup of one). Raises Damaged when its contents can't be read."""
+    raw = Path(path).read_bytes()
+    try:
+        data = yaml.safe_load(raw.decode("utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("project"), dict):
+            raise ValueError("it has no project in it")
+        return fill_missing(data)
+    except (yaml.YAMLError, ValueError, TypeError, KeyError, AttributeError) as e:
+        raise Damaged(f"{Path(path).name}: {e}") from e
+
+
 def load(folder: Path) -> dict:
-    with open(Path(folder) / PROJECT_FILE, encoding="utf-8") as f:
-        return fill_missing(yaml.safe_load(f) or {})
+    return load_file(Path(folder) / PROJECT_FILE)
 
 
 def save(folder: Path, data: dict) -> None:
@@ -430,7 +444,20 @@ def save(folder: Path, data: dict) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True, width=100)
     _backup(folder)
-    tmp.replace(folder / PROJECT_FILE)
+    replace_file(tmp, folder / PROJECT_FILE)
+
+
+def replace_file(tmp: Path, dst: Path) -> None:
+    """OneDrive can hold a file for a moment while it syncs, so try a few times."""
+    import time
+    for wait in (.1, .2, .4, .8, 0):
+        try:
+            tmp.replace(dst)
+            return
+        except PermissionError:
+            if not wait:
+                raise
+            time.sleep(wait)
 
 
 # App-wide settings from Settings > Packet and Backups, set by the app before each run.
@@ -443,23 +470,33 @@ NAME_PATTERN_DEFAULT = SETTINGS["name_pattern"]
 
 def _backup(folder: Path, every_min: int | None = None, keep: int | None = None) -> None:
     """Keep a copy of project.yaml in backups/ at most every 10 minutes (last 30 kept),
-    so an accidental change can be undone by copying a backup back."""
-    import time
+    so an accidental change can be undone (Project actions > Restore a backup)."""
     every_min = SETTINGS.get("backup_every", 10) if every_min is None else every_min
     keep = SETTINGS.get("backup_keep", 30) if keep is None else keep
-    if keep <= 0:
-        return
-    cur = folder / PROJECT_FILE
-    if not cur.exists():
-        return
-    bdir = folder / "backups"
-    bdir.mkdir(exist_ok=True)
-    old = sorted(bdir.glob("project-*.yaml"))
-    if old and time.time() - old[-1].stat().st_mtime < every_min * 60:
-        return
-    shutil.copy2(cur, bdir / time.strftime("project-%Y-%m-%d_%H%M%S.yaml"))
-    for f in old[:max(0, len(old) + 1 - keep)]:
-        f.unlink(missing_ok=True)
+    safety.keep_copy(folder / PROJECT_FILE, folder / "backups", "project", every_min, keep)
+
+
+def backup_now(folder: Path) -> None:
+    """Before something is overwritten on purpose: a backup whatever the settings say."""
+    _backup(Path(folder), every_min=0, keep=max(SETTINGS.get("backup_keep", 30), 1))
+
+
+def project_backups(folder: Path) -> list[Path]:
+    return safety.backups(Path(folder) / "backups", "project")
+
+
+def restore_backup(folder: Path, backup: Path) -> None:
+    """Put a backup back as the project file. What's there now is kept in the backups folder first."""
+    data = load_file(backup)  # read first: making room for the new backup can delete the oldest one
+    cur = Path(folder) / PROJECT_FILE
+    with safety.LOCK:
+        if cur.exists():
+            try:
+                load_file(cur)
+                backup_now(folder)
+            except Damaged:
+                safety.keep_damaged(cur, Path(folder) / "backups")
+        save(folder, data)
 
 
 def create(folder: Path, data: dict | None = None) -> dict:
@@ -486,6 +523,8 @@ def copy_project(src: Path, dst: Path, keep_files: bool = False) -> dict:
         data["rooms"] = []
         data["project"]["room_list"] = []  # the new project's rooms are typed fresh
     data["project"]["output_name"] = ""
+    data["project"]["revision"] = new_project()["project"]["revision"]
+    data.pop("review", None)  # review ticks belong to the old project
     if not str(data["project"].get("year") or "").strip():
         data["project"]["year"] = str(date.today().year)
     create(dst, data)
@@ -495,6 +534,8 @@ def copy_project(src: Path, dst: Path, keep_files: bool = False) -> dict:
 USER_TEMPLATES = "Templates"  # folder inside the data folder
 LOGO_FILE = "Cover Logo.png"  # the logo on every cover, inside the data folder
 SAVED_FILES = "Saved Files"   # files you reuse, inside the data folder
+LIB_BACKUPS = "Settings Backups"  # copies of library.yaml, inside the data folder
+OWN_FOLDERS = (USER_TEMPLATES, SAVED_FILES, LIB_BACKUPS)  # not projects or fiscal years
 
 
 TEMPLATE_PARTS = [  # (key, label, saved by default)
@@ -537,7 +578,7 @@ def make_template(data: dict, include: set | None = None, blank: dict | None = N
     inc = DEFAULT_TEMPLATE_PARTS if include is None else set(include)
     t, b = copy.deepcopy(data), copy.deepcopy(blank or new_project())
     P, BP, S, BS = t["project"], b["project"], t["scope"], b["scope"]
-    P.update(output_name="", year="", rooms="", buildings=[], building_short={})
+    P.update(output_name="", year="", rooms="", buildings=[], building_short={}, revision=BP["revision"])
     t.pop("review", None)  # review marks belong to the project, not the template
     if "cover" not in inc:
         for k in ("title", "org", "cover_line"):
@@ -681,15 +722,36 @@ def room_building(data: dict, room: dict) -> str:
     return (room.get("building") or "").strip() or first
 
 
+def revision_label(data: dict) -> str:
+    """'Rev 2' when the packet is marked as a revision, else ''."""
+    r = data["project"].get("revision") or {}
+    n = str(r.get("number") or "").strip()
+    if not r.get("on") or not n:
+        return ""
+    return n if re.match(r"rev", n, re.I) else f"Rev {n}"
+
+
+def clean_file_name(name: str) -> str:
+    """A name Windows accepts, without .pdf: 'Phase 1: AV/IT' -> 'Phase 1 - AV-IT'."""
+    name = re.sub(r"\.pdf$", "", (name or "").strip(), flags=re.I)
+    name = re.sub(r"\s*:\s*", " - ", name)
+    name = re.sub(r"\s*[/\\|]+\s*", "-", name)
+    name = re.sub(r'[<>"?*\x00-\x1f]+', "", name)
+    name = re.sub(r"\s{2,}", " ", name).strip(" .")[:150].strip(" .-")
+    return name + "_" if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)", name, re.I) else name
+
+
 def default_output_name(data: dict, pattern: str | None = None) -> str:
     """File name from the Settings pattern: {year}, {title}, {rooms}, {fy}, {building} (short names;
-    {building_short} is the same). Separators
-    around an empty part are dropped."""
+    {building_short} is the same), {rev}. Separators around an empty part are dropped. A revision goes
+    at the end when the pattern doesn't place it, so it never overwrites the packet sent before."""
     p = data["project"]
     pattern = (pattern or SETTINGS.get("name_pattern") or NAME_PATTERN_DEFAULT).strip()
     vals = {"year": p.get("year", ""), "title": project_title(data), "rooms": rooms_label(data),
             "fy": p.get("fy", ""), "building": ", ".join(short_building(b, data) for b in buildings(data))}
     vals["building_short"] = vals["building"]
+    rev = clean_file_name(revision_label(data))
+    pattern = pattern.replace("{rev}", rev) if "{rev}" in pattern else pattern + (f" - {rev}" if rev else "")
     name = re.sub(r"\{(\w+)\}", lambda m: slug(vals[m.group(1)]) if (vals.get(m.group(1)) or "").strip()
                   else ("" if m.group(1) in vals else m.group(0)), pattern)
     name = re.sub(r"[<>:\"/\\|?*{}]+", "", name)
@@ -700,10 +762,14 @@ def default_output_name(data: dict, pattern: str | None = None) -> str:
 
 
 def output_name(data: dict) -> str:
-    name = (data["project"].get("output_name") or "").strip()
+    """The packet's file name: the one typed on the Build tab (made safe for Windows), else the default."""
+    name = clean_file_name(data["project"].get("output_name") or "")
     if not name:
         return default_output_name(data)
-    return name if name.lower().endswith(".pdf") else name + ".pdf"
+    rev = clean_file_name(revision_label(data))
+    if rev and not re.search(r"\brev", name, re.I):
+        name += f" - {rev}"
+    return name + ".pdf"
 
 
 # ---------------------------------------------------------------- text helpers
@@ -882,6 +948,40 @@ def sync_rooms(data: dict, new_id) -> None:
             nr["id"], nr["tag"] = new_id(), t
             rooms.append(nr)
             have.add(t.lower())
+
+
+def delete_room(data: dict, i: int) -> None:
+    """Take a room out, with its tag on the Project tab (which would bring it back) and its review tick."""
+    room = data["rooms"].pop(i)
+    left = {(r.get("name") or "").strip().lower() for r in data["rooms"]}
+    gone = {(room.get(k) or "").strip().lower() for k in ("name", "tag")} - left - {""}
+    p = data["project"]
+    p["room_list"] = [t for t in p.get("room_list") or [] if t.strip().lower() not in gone]
+    (data.get("review") or {}).pop(f"room:{room.get('id')}", None)
+
+
+def tidy_review(data: dict) -> None:
+    """Review ticks for rooms go by the room's id. Older projects used its name, which left a tick nobody
+    could clear when the room was renamed or deleted."""
+    rv = data.get("review")
+    if not rv:
+        return
+    ids = set()
+    for r in data["rooms"]:
+        ids.add(f"room:{r.get('id')}")
+        old = rv.pop(f"Room {r.get('name') or 'New room'}", None)
+        if old:
+            rv[f"room:{r.get('id')}"] = old
+    for k in [k for k in rv if k.startswith("Room ") or (k.startswith("room:") and k not in ids)]:
+        del rv[k]
+
+
+def review_label(data: dict, key: str) -> str:
+    """How a review tick is listed: a room by its name now, a section by its title."""
+    for r in data["rooms"]:
+        if key == f"room:{r.get('id')}":
+            return f"Room {r.get('name') or 'New room'}"
+    return key
 
 
 def looks_like_room(tag: str) -> bool:

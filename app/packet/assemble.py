@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 from . import pages
-from .model import output_name, project_title
+from .model import output_name, project_title, revision_label
 
 
 @dataclass
@@ -49,8 +49,22 @@ class FileInUse(Exception):
     pass
 
 
-def check(folder: Path, data: dict) -> Check:
+def pdf_problem(path: Path) -> str:
+    """Why a PDF can't go into the packet, or ''."""
     from pypdf import PdfReader  # loaded only when needed, for a faster start
+    try:
+        if not len(PdfReader(str(path)).pages):
+            return f"{path.name} has no pages."
+    except Exception as e:  # noqa: BLE001
+        # the last one: a kind of protection that pypdf can't open even without a password
+        if type(e).__name__ in ("FileNotDecryptedError", "WrongPasswordError", "DependencyError"):
+            return (f"{path.name} is password-protected, so it can't go into the packet. Open it, print it "
+                    "to a new PDF (or remove the password), and attach that one.")
+        return f"Can't read {path.name} as a PDF ({e})."
+    return ""
+
+
+def check(folder: Path, data: dict) -> Check:
     """What's missing or worth a second look before building."""
     folder = Path(folder)
     res = Check()
@@ -70,6 +84,10 @@ def check(folder: Path, data: dict) -> Check:
     s = data["scope"]
     from .model import requirement_blocks, sync_dates
     sync_dates(data)
+    from . import dates
+    if (data["project"].get("revision") or {}).get("on") and not revision_label(data):
+        res.warnings.append("Marked as a revision, but it has no revision number (Project tab > Cover Page).")
+    res.warnings += dates.warnings(data["timeline"]["phases"])
     if not requirement_blocks(s, data):
         res.warnings.append("System Requirements are empty (Details tab).")
     from .model import ofe_text
@@ -91,10 +109,8 @@ def check(folder: Path, data: dict) -> Check:
         if not fp.exists():
             res.problems.append(f"File is missing from the project folder: {rel}")
             continue
-        try:
-            PdfReader(str(fp))
-        except Exception as e:  # noqa: BLE001
-            res.problems.append(f"Can't read {fp.name} as a PDF ({e}).")
+        if problem := pdf_problem(fp):
+            res.problems.append(problem)
 
     if not data["rooms"]:
         res.warnings.append("No room photo pages (Rooms tab).")

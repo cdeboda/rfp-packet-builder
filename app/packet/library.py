@@ -13,6 +13,8 @@ from pathlib import Path
 import yaml
 
 from . import defaults as D
+from . import safety
+from .model import LIB_BACKUPS, SETTINGS, replace_file
 from .model import CONTACT_FIELDS, LINKED, RANGE_KEYS, migrate_contact, furniture_item_text, migrate_milestones, parse_bullets, split_qty, sync_dates, to_dash
 
 QTY_SECTIONS = ("OFE", "Deinstallation")
@@ -97,7 +99,10 @@ def default_library(templates_dir: Path | None = None) -> dict:
             f = t / "project.yaml"
             if not f.exists():
                 continue
-            scope = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("scope", {})
+            try:
+                scope = (yaml.safe_load(f.read_bytes().decode("utf-8")) or {}).get("scope", {})
+            except (yaml.YAMLError, ValueError, AttributeError):
+                continue  # a damaged template: opening it says so
             boxes = dict(scope.get("requirements", {}))
             ofe, de = scope.get("ofe", ""), scope.get("deinstallation", "")
             if isinstance(ofe, list):
@@ -157,12 +162,35 @@ def default_library(templates_dir: Path | None = None) -> dict:
     }
 
 
-def load(root: Path, templates_dir: Path | None = None) -> dict:
+def load(root: Path, templates_dir: Path | None = None, file: Path | None = None) -> dict:
+    """library.yaml (or `file`, a backup of it). Raises Damaged when its contents can't be read."""
     base = default_library(templates_dir)
-    f = Path(root) / LIB_FILE
+    f = file or Path(root) / LIB_FILE
     if not f.exists():
         return base
-    lib = _from_file(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    raw = f.read_bytes()
+    try:
+        lib = yaml.safe_load(raw.decode("utf-8"))
+        if not isinstance(lib, dict):
+            raise ValueError("it's empty")
+        return _complete(lib, base)
+    except (yaml.YAMLError, ValueError, TypeError, KeyError, AttributeError) as e:
+        raise safety.Damaged(f"{f.name}: {e}") from e
+
+
+def load_newest_backup(root: Path, templates_dir: Path | None = None) -> tuple[dict, Path | None]:
+    """The newest backup that can be read, else the built-in wording."""
+    for f in safety.backups(Path(root) / LIB_BACKUPS, "library"):
+        try:
+            return load(root, templates_dir, f), f
+        except (safety.Damaged, OSError):
+            continue
+    return default_library(templates_dir), None
+
+
+def _complete(raw: dict, base: dict) -> dict:
+    """Read any layout, and add what a newer version expects."""
+    lib = _from_file(raw)
     for k, v in base.items():
         if k not in lib:
             lib[k] = v
@@ -296,7 +324,9 @@ def save(root: Path, lib: dict) -> None:
     root.mkdir(parents=True, exist_ok=True)
     tmp = root / (LIB_FILE + ".tmp")
     tmp.write_text(dump(lib), encoding="utf-8")
-    tmp.replace(root / LIB_FILE)
+    safety.keep_copy(root / LIB_FILE, root / LIB_BACKUPS, "library", SETTINGS.get("backup_every", 10),
+                     SETTINGS.get("backup_keep", 30))
+    replace_file(tmp, root / LIB_FILE)
 
 
 def file_is_current(root: Path, lib: dict) -> bool:
@@ -304,7 +334,7 @@ def file_is_current(root: Path, lib: dict) -> bool:
     f = Path(root) / LIB_FILE
     try:
         return f.read_text(encoding="utf-8") == dump(lib)
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 

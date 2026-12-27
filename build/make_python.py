@@ -23,6 +23,18 @@ REPO = HERE.parent
 # full zip. Streamlit only imports pydeck/altair when drawing a map or
 # chart, which the builder never does. pip/ensurepip only install libraries.
 PRUNE = ("pydeck", "altair", "pip")
+# Parts of the libraries that stay (v2.3.0, 58 MB): network and exchange formats, the AVIF picture format,
+# Streamlit's chart and map drawing, and files only needed to compile other programs against them.
+# tests/test_pruned.py runs the app with these blocked.
+PRUNE_FILES = (
+    "pyarrow/arrow_flight.dll", "pyarrow/arrow_s3.dll", "pyarrow/arrow_substrait.dll",
+    "pyarrow/_flight.*.pyd", "pyarrow/_s3fs.*.pyd", "pyarrow/_substrait.*.pyd", "pyarrow/_orc.*.pyd",
+    "pyarrow/_gcsfs.*.pyd", "pyarrow/_azurefs.*.pyd", "pyarrow/_hdfs.*.pyd",
+    "pyarrow/_parquet_encryption.*.pyd", "PIL/_avif.*.pyd",
+    *(f"streamlit/static/static/js/{n}*.js" for n in (
+        "PlotlyChart.", "DeckGlJsonChart.", "EChartsChart.", "GraphVizChart.", "elk-", "embed.")),
+)
+PRUNE_SOURCE = (".lib", ".h", ".hpp", ".pyx", ".pxi", ".pxd", ".cc", ".fbs")  # in pyarrow
 
 
 def prune(out: Path) -> None:
@@ -37,6 +49,14 @@ def prune(out: Path) -> None:
         for t in list((site / pkg).rglob("tests")):
             if t.is_dir():
                 shutil.rmtree(t, ignore_errors=True)
+    for pattern in PRUNE_FILES:
+        for f in list(site.glob(pattern)):
+            f.unlink()
+    for f in list((site / "pyarrow").rglob("*")):
+        if f.is_file() and f.suffix in PRUNE_SOURCE:
+            f.unlink()
+    for d in (out / "include", out / "libs", site / "pyarrow" / "include", site / "numpy" / "_core" / "include"):
+        shutil.rmtree(d, ignore_errors=True)
     shutil.rmtree(out / "Lib" / "ensurepip", ignore_errors=True)
     for exe in (out / "Scripts").glob("pip*") if (out / "Scripts").is_dir() else []:
         exe.unlink()

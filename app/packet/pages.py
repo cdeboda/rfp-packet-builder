@@ -27,7 +27,7 @@ from reportlab.platypus import (
 from . import defaults as D
 from .model import (SETTINGS, buildings, fill, project_title, room_building, short_building, milestone, parse_bullets, requirement_blocks,
                     requirements_intro,
-                    room_area, rooms_label)
+                    revision_label, room_area, rooms_label)
 
 PAGE_W, PAGE_H = letter
 MARGIN = 0.75 * inch
@@ -177,7 +177,8 @@ def _headers(data: dict, kind: str) -> tuple[str, str]:
 
 def footer_text(data: dict) -> str:
     p = data["project"]
-    return f"{p.get('org') or D.ORG_NAME} - {project_title(data) or 'Untitled Project'}"
+    rev = revision_label(data)
+    return f"{p.get('org') or D.ORG_NAME} - {project_title(data) or 'Untitled Project'}" + (f" - {rev}" if rev else "")
 
 
 def _count_pages(pdf_bytes: bytes) -> int:
@@ -490,6 +491,11 @@ def _cover(data: dict, contents: list, total: int, links: list, gaps: float, log
         Paragraph(f"Rooms: {x(rooms_label(data) or 'TBD')}", small),
         Spacer(1, 0.3 * gaps * inch),
     ]
+    rev = revision_label(data)
+    if rev:  # above the buildings and rooms, right under the organization and year
+        when = str(p["revision"].get("date") or "").strip()
+        at = next(i for i, f in enumerate(story) if isinstance(f, Paragraph) and f.style is small)
+        story.insert(at, Paragraph(f"<b>{x(rev)}</b>" + (f" &middot; {x(when)}" if when else ""), small))
 
     # key dates (with the site walk), then the optional contact block, each in its own small table
     TW = COVER_W  # tables are centred; headings line up with their left edge
@@ -538,6 +544,15 @@ def _cover(data: dict, contents: list, total: int, links: list, gaps: float, log
             if v["notes"]:
                 story.append(Paragraph(x(v["notes"]).replace("\n", "<br/>"), cst))
             story.append(Spacer(1, 0.3 * gaps * inch))
+
+    changed = parse_bullets(fill(str((p.get("revision") or {}).get("changes") or ""), data)) if rev else []
+    if changed:
+        story.append(Paragraph(f"Changes in {x(rev)}", head_style))
+        for level, line in changed:
+            story.append(Paragraph(f"&bull; {x(line)}", ParagraphStyle(
+                f"rv{level}", fontName=FONT, fontSize=10.5, leading=14,
+                leftIndent=head_style.leftIndent + 16 + 12 * level, firstLineIndent=-10)))
+        story.append(Spacer(1, 0.3 * gaps * inch))
 
     story.append(Paragraph("Contents", head_style))
     toc_rows = []

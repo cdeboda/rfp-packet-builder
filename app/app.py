@@ -24,7 +24,7 @@ import yaml
 from PIL import Image, ImageOps
 
 import quit_app
-from packet import assemble, defaults as D, library, model, pages, preview
+from packet import assemble, defaults as D, library, model, pages, preview, safety
 
 try:  # iPhone HEIC photos, if pillow-heif is installed
     from pillow_heif import register_heif_opener
@@ -134,7 +134,7 @@ def fy_folders(root: Path) -> list[str]:
         return []
     return sorted((p.name for p in root.iterdir()
                    if p.is_dir() and not p.name.startswith(".")
-                   and p.name not in (model.USER_TEMPLATES, model.SAVED_FILES)
+                   and p.name not in model.OWN_FOLDERS
                    and not (p / model.PROJECT_FILE).exists()), reverse=True)
 
 
@@ -227,16 +227,129 @@ def ensure_ids(data: dict) -> None:
         doc.setdefault("id", uid())
 
 
-def open_project(folder: Path) -> None:
-    data = model.load(folder)
-    ensure_ids(data)
+def move_folder(src: Path, dst: Path) -> str:
+    """Rename or move a project's folder. '' when it worked, else what to tell the user."""
+    for wait in (0, .3, .6, 1):  # OneDrive can hold a folder for a moment while it syncs
+        time.sleep(wait)
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src.rename(dst)
+            return ""
+        except OSError:
+            pass
+    return ("Windows wouldn't move the folder. One of its files may be open in another program: close it "
+            "and try again.")
+
+
+def close_project() -> None:
+    st.session_state.folder = None
+    st.session_state.data = None
+    st.session_state.last_build = None
+
+
+def open_project(folder: Path) -> bool:
+    """Load a project. If its file can't be read, nothing is opened and damaged_page() takes over."""
+    file = Path(folder) / model.PROJECT_FILE
+    try:
+        with safety.LOCK:
+            data = model.load(folder)
+            before = yaml.safe_dump(data, sort_keys=False)
+            ensure_ids(data)
+            model.tidy_review(data)
+            saved = yaml.safe_dump(data, sort_keys=False)
+            if saved != before:  # save new ids now, so every window uses the same ones
+                model.save(folder, data)
+            disk = safety.stamp(file)
+    except (safety.Damaged, OSError) as e:
+        close_project()
+        st.session_state.unreadable = {"folder": str(folder), "why": str(e),
+                                       "damaged": isinstance(e, safety.Damaged)}
+        return False
+    st.session_state.unreadable = None
+    st.session_state.lost = None
+    st.session_state.clashes = []
     st.session_state.folder = str(folder)
     st.session_state.data = data
-    st.session_state.saved = yaml.safe_dump(data, sort_keys=False)
+    st.session_state.saved = saved
+    st.session_state.disk = disk  # to notice changes made in another window
     st.session_state.gen = st.session_state.get("gen", 0) + 1  # fresh widget keys
     st.session_state.last_build = None
     st.session_state.prev_data = None
     st.session_state.highlights = {}
+    return True
+
+
+def restore_picker(folder: Path, key: str) -> None:
+    """Choose one of the project's backups and put it back."""
+    found = model.project_backups(folder)
+    if not found:
+        st.caption("This project has no backups yet.")
+        return
+    pick = st.selectbox("Backup from", found, format_func=safety.backup_label, key=f"{key}.pick")
+    if st.button("Restore this backup", key=f"{key}.go"):
+        try:
+            model.restore_backup(folder, pick)
+        except safety.Damaged:
+            st.error("That backup can't be read either. Try an older one.")
+        except OSError as e:
+            st.error(f"Couldn't restore it: {e}")
+        else:
+            open_project(folder)
+            st.session_state.page = "project"
+            st.session_state.close_menus = True
+            st.session_state.toast = f"Restored the backup from {safety.backup_label(pick)}."
+            st.rerun()
+
+
+def damaged_page() -> None:
+    """Shown in place of a project whose file can't be read."""
+    bad = st.session_state.unreadable
+    folder = Path(bad["folder"])
+    st.header(folder.name)
+    if bad["damaged"]:
+        st.error("This project's file is damaged, so it can't be opened. Its photos and PDFs aren't affected. "
+                 "Pick a backup to go back to; the damaged file is kept in the project's backups folder.")
+        restore_picker(folder, "damaged")
+    else:
+        st.error("This project's file couldn't be opened just now. OneDrive or another program may be using it.")
+        if st.button("Try again", key="damaged.retry"):
+            open_project(folder)
+            st.rerun()
+    if st.button("📂 Open project folder", key="damaged.folder"):
+        open_in_explorer(folder)
+    st.caption(md_escape(bad["why"]))
+
+
+def lost_page(folder: Path) -> None:
+    """Shown when the open project's file has gone from its folder."""
+    st.header(folder.name)
+    st.error("This project isn't in its folder any more. It may have been renamed, moved or deleted in another "
+             "window or in File Explorer. Nothing you typed has been lost yet.")
+    st.caption(f"It was in `{folder}`. If it was renamed or moved, close it here and open it again under "
+               "**Open a project**.")
+    c1, c2, _ = st.columns([2, 3, 3])
+    c1.button("Close this project", type="primary", key="lost.close", width="stretch", on_click=close_project)
+    if c2.button("Save it here again", key="lost.save", width="stretch",
+                 help="Saves the text again in the same place. Photos and PDFs that went with the folder "
+                      "aren't brought back."):
+        try:
+            model.save(folder, st.session_state.data)
+        except OSError as e:
+            st.error(f"Couldn't save it: {e}")
+        else:
+            open_project(folder)
+            st.rerun()
+
+
+def clash_label(data: dict, path: str) -> str:
+    """'rooms.ab12.notes' -> 'Room R101: notes'."""
+    parts = [q for q in path.split(".") if q]
+    where, what = parts[0] if parts else "", (parts[-1] if parts else "").replace("_", " ")
+    if where == "rooms" and len(parts) > 2:
+        return f"{model.review_label(data, 'room:' + parts[1])}: {what}"
+    names = {"project": "Project", "timeline": "Timeline", "scope": "Details", "files": "Files",
+             "submission": "Contact"}
+    return f"{names.get(where, where)}: {what}" if len(parts) > 1 else names.get(where, where)
 
 
 def K(name: str) -> str:
@@ -1667,7 +1780,8 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                     f'<div style="padding:.5rem .8rem .6rem .8rem;font-weight:700;font-size:20px;'
                     f'color:{acc};">Project Timeline</div></div>', unsafe_allow_html=True)
                 lfield(g, "name_pattern", "Output file name pattern", "g.pattern",
-                       help="Use {year}, {title}, {rooms}, {building} (short codes) and {fy} (the fiscal-year folder). Parts that "
+                       help="Use {year}, {title}, {rooms}, {building} (short codes), {fy} (the fiscal-year folder) and {rev} (Rev 2, for a "
+                            "revision; it goes at the end if you leave it out). Parts that "
                             "are empty are left out along with their dash. A project's own file name "
                             "on the Build tab still wins.")
                 if not (g.get("name_pattern") or "").strip():
@@ -1695,13 +1809,15 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
             with st.container(border=True):
                 st.markdown("##### Project backups")
                 st.caption("Each project keeps copies of its project file in a backups folder, so a "
-                           "mistake can be undone by copying one back.")
+                           "mistake can be undone with **Project actions > ↩️ Restore a backup** in the "
+                           "sidebar. Your lists, wording and settings are backed up the same way, in the "
+                           f"{model.LIB_BACKUPS} folder in your data folder.")
                 c1, c2 = st.columns(2)
                 for col, key, label, lo, hi, dflt, hlp in (
                         (c1, "backup_every", "Minutes between backups", 0, 1440, 10,
                          "0 saves a backup on every change."),
                         (c2, "backup_keep", "Backups to keep per project", 0, 500, 30,
-                         "0 turns backups off (restore from template still saves one first).")):
+                         "0 turns backups off (restoring something still saves one first).")):
                     k = LK("g." + key)
                     if k not in st.session_state:
                         st.session_state[k] = int(g.get(key, dflt))
@@ -1888,8 +2004,12 @@ def settings_appearance() -> None:
 
 
 def quit_if_asked() -> None:
-    """After Quit, the run has finished and saved everything: show a stopped page, then stop."""
+    """At the end of a run, when everything is saved: after Quit, show a stopped page, then stop."""
+    redraw = st.session_state.pop("redraw", False)
     if not st.session_state.get("quitting"):
+        if redraw:  # changes from another window came in while saving
+            st.session_state.gen = st.session_state.get("gen", 0) + 1
+            st.rerun()
         return
     st.iframe("""<script>
 const d = window.parent.document;
@@ -2003,6 +2123,8 @@ def settings_dialog() -> None:
         else:
             render_library(LIB, root, "settings", section)
             save_library_if_changed()
+            if st.session_state.pop("redraw", False):  # changed in another window too: load that
+                st.session_state.settings_rerun_app = True
     st.divider()
     c1, c2 = st.columns([1, 5], vertical_alignment="center")
     if c1.button("Done", type="primary", key="settings_done", width="stretch"):
@@ -2044,14 +2166,24 @@ with st.sidebar:
         if root.is_dir():
             ensure_templates(root)
             clear_empty_templates(root)
-        st.session_state.lib = library.load(root, templates_dir(root))
+        lib_problem = None
+        try:
+            st.session_state.lib = library.load(root, templates_dir(root))
+            if root.is_dir() and not safety.backups(root / model.LIB_BACKUPS, "library"):
+                safety.keep_copy(root / library.LIB_FILE, root / model.LIB_BACKUPS, "library", 0, 1)
+        except (safety.Damaged, OSError) as e:
+            lib_problem = e  # library_problem_page() takes over below
+            st.session_state.lib = library.load_newest_backup(root, templates_dir(root))[0]
         st.session_state.lib.setdefault("default_template", "")
-        st.session_state.lib_root = str(root)
+        st.session_state.lib_root = None if lib_problem else str(root)
+        st.session_state.lib_disk = safety.stamp(root / library.LIB_FILE) if not lib_problem else None
         # an older or missing library.yaml: leave 'saved' blank so it is rewritten in the new layout
-        rewrite = root.is_dir() and not library.file_is_current(root, st.session_state.lib)
+        rewrite = not lib_problem and root.is_dir() and not library.file_is_current(root, st.session_state.lib)
         st.session_state.lib_saved = "" if rewrite else yaml.safe_dump(
             st.session_state.lib, sort_keys=False)
         st.session_state.lib_gen = st.session_state.get("lib_gen", 0) + 1
+    else:
+        lib_problem = None
     LIB = st.session_state.lib
     _g = LIB["general"]
     model.SETTINGS.update(
@@ -2081,7 +2213,8 @@ with st.sidebar:
                                   format_func=lambda p_: project_label(root, Path(p_)))
             new_box = st.popover(":material/add:", key="new_project_menu", help="New project",
                                  on_change="rerun")  # tracked, so it can be closed after Create
-        if choice and choice != current:
+        if choice and choice != current and \
+                choice != (st.session_state.get("unreadable") or {}).get("folder"):
             open_project(Path(choice))
             st.session_state.page = "project"
             st.rerun()
@@ -2117,18 +2250,26 @@ with st.sidebar:
                 st.error("A folder with that name already exists.")
             else:
                 src = sources[src_label]
+                readable = True
                 if src is None:
                     model.create(dst, library.apply_to_new_project(model.new_project(), LIB))
                 else:
+                    try:
+                        model.load(src)
+                    except safety.Damaged:
+                        readable = False
+                        st.error(f"{src.name} is damaged and can't be copied. Open it to restore a backup.")
+                if readable and src is not None:
                     model.copy_project(src, dst, keep_files=(src in templates) or keep)
                     d_ = model.load(dst)
                     library.fill_contacts(d_, LIB)
                     model.save(dst, d_)
-                open_project(dst)
-                st.session_state.page = "project"
-                st.session_state.close_menus = True
-                go_tab(TAB_LABELS[0])
-                st.rerun()
+                if readable:
+                    open_project(dst)
+                    st.session_state.page = "project"
+                    st.session_state.close_menus = True
+                    go_tab(TAB_LABELS[0])
+                    st.rerun()
 
     if "show_preview" not in st.session_state:
         st.session_state.show_preview = settings.get("show_preview", True)
@@ -2153,12 +2294,30 @@ with st.sidebar:
                     if target is not None and target.exists() and target != cur_p:
                         st.warning(f"{model.slug(fy_to)} already has a project named {cur_p.name}.")
                     if st.button("Move project", disabled=target is None or target == cur_p or target.exists()):
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.move(str(cur_p), str(target))
-                        open_project(target)
-                        st.session_state.close_menus = True
-                        st.session_state.toast = f"Moved to {project_label(root, target)}."
-                        st.rerun()
+                        if problem := move_folder(cur_p, target):
+                            st.error(problem)
+                        else:
+                            open_project(target)
+                            st.session_state.close_menus = True
+                            st.session_state.toast = f"Moved to {project_label(root, target)}."
+                            st.rerun()
+                with st.expander("✏️ Rename project"):
+                    new_dir = st.text_input("New name", value=cur_p.name, key=f"ren_proj.{current}",
+                                            help="The name in Open a project, which is also its folder's name. "
+                                                 "The title on the cover is on the Project tab.")
+                    renamed = cur_p.with_name(model.slug(new_dir)) if new_dir.strip() else cur_p
+                    taken = renamed.exists() and not (  # a change of capitals is fine
+                        cur_p.exists() and renamed.samefile(cur_p))
+                    if taken:
+                        st.warning("A folder with that name already exists.")
+                    if st.button("Rename", key="ren_proj_go", disabled=renamed.name == cur_p.name or taken):
+                        if problem := move_folder(cur_p, renamed):
+                            st.error(problem)
+                        else:
+                            open_project(renamed)
+                            st.session_state.close_menus = True
+                            st.session_state.toast = f"Renamed to {renamed.name}."
+                            st.rerun()
                 with st.expander("💾 Save as template"):
                     tname = st.text_input("Template name", value=Path(current).name, key="tpl_name")
                     st.caption("What to save:")
@@ -2191,6 +2350,24 @@ with st.sidebar:
                             st.session_state.close_menus = True
                             st.session_state.toast = f"Saved template '{tdir.name}'. Use it from New project."
                             st.rerun()
+            with st.expander("↩️ Restore a backup"):
+                st.caption("Puts everything typed in this project back the way it was then. The way it is now "
+                           "is saved as a backup first. Photos and PDFs aren't changed.")
+                restore_picker(Path(current), f"restore.{current}")
+            if not editing_tpl:
+                with st.expander("🗑️ Delete project"):
+                    st.caption(f"Moves **{md_escape(Path(current).name)}** to the Recycle Bin with everything in "
+                               "it: photos, PDFs, built packets and backups.")
+                    sure = st.checkbox("Yes, delete this project", key=f"del_proj.{current}")
+                    if st.button("Delete project", key="del_proj_go", disabled=not sure, type="primary"):
+                        if safety.recycle(Path(current)):
+                            st.session_state.toast = (f"Deleted {Path(current).name}. To get it back, restore it "
+                                                      "from the Recycle Bin.")
+                            close_project()
+                            st.session_state.close_menus = True
+                            st.rerun()
+                        st.error("Windows couldn't move it to the Recycle Bin. One of its files may be open in "
+                                 "another program: close it and try again, or delete the folder in File Explorer.")
             if st.button("📂 Open project folder", width="stretch", help=f"`{current}`"):
                 open_in_explorer(Path(current))
         last_saved(Path(current))
@@ -2245,10 +2422,117 @@ with st.sidebar:
                   on_click=lambda: st.session_state.__setitem__("quitting", True))
 
 def save_library_if_changed() -> None:
-    dump = yaml.safe_dump(LIB, sort_keys=False)
-    if dump != st.session_state.get("lib_saved"):
-        library.save(root, LIB)
-        st.session_state.lib_saved = dump
+    """Save the lists, wording and settings. Changes made in another window since are added in first."""
+    ss, file = st.session_state, root / library.LIB_FILE
+    try:
+        with safety.LOCK:
+            now = safety.stamp(file)
+            if now is not None and now != ss.get("lib_disk"):
+                try:
+                    theirs = library.load(root, templates_dir(root))
+                except safety.Damaged:  # this window still has a good copy
+                    safety.keep_damaged(file, root / model.LIB_BACKUPS)
+                    ss.lib_saved = ""
+                else:
+                    theirs.setdefault("default_template", "")
+                    mine = yaml.safe_load(yaml.safe_dump(LIB, sort_keys=False))
+                    merged = safety.merge(yaml.safe_load(ss.get("lib_saved") or "") or {}, mine, theirs, [])
+                    if merged != mine:
+                        LIB.clear()
+                        LIB.update(merged)
+                        ss.lib_gen = ss.get("lib_gen", 0) + 1
+                        ss.redraw = True
+                    ss.lib_saved = yaml.safe_dump(theirs, sort_keys=False)
+                ss.lib_disk = now
+            dump = yaml.safe_dump(LIB, sort_keys=False)
+            if dump != ss.get("lib_saved"):
+                library.save(root, LIB)
+                ss.lib_saved = dump
+                ss.lib_disk = safety.stamp(file)
+    except OSError as e:
+        st.error(f"Couldn't save your lists and settings: {e}. The builder tries again at your next change.")
+
+
+def save_project() -> bool:
+    """Save the open project. Changes made in another window since are added in first; where both changed the
+    same thing, this window's version is kept and the other one goes into the backups."""
+    ss, file = st.session_state, folder / model.PROJECT_FILE
+    try:
+        with safety.LOCK:
+            now = safety.stamp(file)
+            if now is None:  # renamed, moved or deleted elsewhere: lost_page() asks what to do
+                ss.lost = str(folder)
+                ss.redraw = True
+                return False
+            if now != ss.get("disk"):
+                try:
+                    theirs = model.load(folder)
+                except safety.Damaged:  # this window still has a good copy
+                    safety.keep_damaged(file, folder / "backups")
+                    ss.saved = ""
+                else:
+                    clashes: list[str] = []
+                    mine = yaml.safe_load(yaml.safe_dump(data, sort_keys=False))
+                    merged = safety.merge(yaml.safe_load(ss.get("saved") or "") or {}, mine, theirs, clashes)
+                    if clashes:
+                        model.backup_now(folder)
+                        ss.clashes = [clash_label(merged, c) for c in clashes]
+                    if merged != mine:
+                        data.clear()
+                        data.update(merged)
+                        ss.toast = "Added the changes made to this project in another window."
+                    if clashes or merged != mine:
+                        ss.redraw = True
+                    ss.saved = yaml.safe_dump(theirs, sort_keys=False)
+                ss.disk = now
+            dump = yaml.safe_dump(data, sort_keys=False)
+            if dump != ss.get("saved"):
+                model.save(folder, data)
+                ss.saved = dump
+                ss.disk = safety.stamp(file)
+        return True
+    except OSError as e:
+        st.error(f"Couldn't save this project: {e}. Your changes are still here, and the builder tries again at "
+                 "your next change.")
+        return False
+
+
+def library_problem_page(problem: Exception) -> None:
+    """Shown when library.yaml can't be read."""
+    st.header("Your lists and settings can't be opened")
+    if not isinstance(problem, safety.Damaged):
+        st.error("OneDrive or another program may be using the file.")
+        st.button("Try again")
+        st.caption(md_escape(str(problem)))
+        return
+    good, backup = library.load_newest_backup(root, templates_dir(root))
+    st.error("The file that holds your pick lists, default wording and settings (library.yaml in the data "
+             "folder) is damaged. Your projects aren't affected.")
+
+    def use(lib: dict) -> None:
+        try:
+            safety.keep_damaged(root / library.LIB_FILE, root / model.LIB_BACKUPS)
+            library.save(root, lib)
+            st.session_state.toast = "Your lists and settings are working again."
+        except OSError as e:
+            st.session_state.toast = f"Couldn't replace the damaged file: {e}"
+
+    with st.container(horizontal=True):
+        if backup:
+            st.button(f"Use the backup from {safety.backup_label(backup)}", type="primary", key="lib_fix.backup",
+                      on_click=use, args=(good,))
+        st.button("Start again with the built-in lists and wording", key="lib_fix.builtin", on_click=use,
+                  args=(library.default_library(templates_dir(root)),))
+    st.caption(f"The damaged file is kept in the {model.LIB_BACKUPS} folder either way.")
+    st.caption(md_escape(str(problem)))
+
+
+if lib_problem:
+    if "toast" in st.session_state:
+        st.toast(st.session_state.pop("toast"))
+    library_problem_page(lib_problem)
+    quit_if_asked()
+    st.stop()
 
 
 if st.session_state.get("page") == "library":  # Settings was a page before v2.1.0
@@ -2268,6 +2552,10 @@ if st.session_state.get("page") in ("defaults", "picklists"):
 if not st.session_state.get("folder"):
     if root.is_dir():
         save_library_if_changed()
+    if st.session_state.get("unreadable"):
+        damaged_page()
+        quit_if_asked()
+        st.stop()
     st.header("Welcome")
     st.write("Create a new project in the sidebar, or open an existing one. "
              "Tip: start from a template or copy your last similar project so you "
@@ -2276,7 +2564,15 @@ if not st.session_state.get("folder"):
     st.stop()
 
 folder = Path(st.session_state.folder)
+if st.session_state.get("lost") == str(folder):
+    if (folder / model.PROJECT_FILE).exists():  # it's back
+        st.session_state.lost = None
+    else:
+        lost_page(folder)
+        quit_if_asked()
+        st.stop()
 data = st.session_state.data
+model.tidy_review(data)
 P, T, S = data["project"], data["timeline"], data["scope"]
 EDITING_TPL = folder.parent == templates_dir(root)
 # For the file name pattern. A template has no FY (its parent folder is Templates).
@@ -2309,6 +2605,13 @@ with _projhead:
         [f"**Year:** {_yr}" if _yr else "**Year:** :gray[not set]",
          f"**Rooms:** {_rm}" if _rm else "**Rooms:** :gray[none yet]"]))
 st.html(STICKY_JS, unsafe_allow_javascript=True)
+if st.session_state.get("clashes"):
+    with st.container(border=True):
+        st.warning("**This project was changed in two windows at once.** Changes from both were kept, except "
+                   "where both changed the same thing. Those have this window's version:\n\n"
+                   + "\n".join(f"- {md_escape(c)}" for c in dict.fromkeys(st.session_state.clashes))
+                   + "\n\nThe other version is the newest one under **Project actions > ↩️ Restore a backup**.")
+        st.button("OK", key="clashes.ok", on_click=lambda: st.session_state.__setitem__("clashes", []))
 PANES: dict = {}
 
 
@@ -2354,9 +2657,12 @@ def restore_button(part: str, what: str) -> None:
             if name == SETTINGS_SRC:
                 tdata = library.apply_to_new_project(model.new_project(), LIB)
             else:
-                tdata = model.load(templates_dir(root) / name)
-            model._backup(Path(st.session_state.folder), every_min=0,
-                          keep=max(model.SETTINGS["backup_keep"], 1))
+                try:
+                    tdata = model.load(templates_dir(root) / name)
+                except (safety.Damaged, OSError):
+                    st.session_state.toast = f"The template '{name}' can't be read, so nothing was changed."
+                    return
+            model.backup_now(Path(st.session_state.folder))
             model.restore_part(st.session_state.data, tdata, part)
             st.session_state.gen += 1  # redraw the boxes with the restored text
             st.session_state[ck] = False
@@ -2492,6 +2798,29 @@ if tabs[0].open:  # only the open tab is drawn (faster)
                           help="Leave blank to use the default from 📝 Defaults > Project.")
                 link_line("logo", "Add or change the logo in", "⚙️ Settings > Packet",
                           on_click=open_settings, args=("Packet",))
+                rev = P["revision"]
+                vk = K("p.rev.on")
+                if vk not in st.session_state:
+                    st.session_state[vk] = bool(rev.get("on"))
+
+                def rev_ticked(rev=rev, vk=vk, dk=K("p.rev.date")):
+                    if st.session_state[vk] and not rev.get("date"):  # today, until you change it
+                        now_ = time.localtime()
+                        rev["date"] = st.session_state[dk] = f"{now_.tm_mon}/{now_.tm_mday}/{now_.tm_year}"
+
+                rev["on"] = st.checkbox(
+                    "This is a revision of a packet I already sent", key=vk, on_change=rev_ticked,
+                    help="Prints the revision, its date and what changed on the cover, and adds it to the page "
+                         "footers and the file name, so the packet you sent before isn't replaced.")
+                if rev["on"]:
+                    c1, c2 = st.columns(2)
+                    with c1:
+                        field(rev, "number", "Revision", "p.rev.n", placeholder="2",
+                              help="2 prints as Rev 2.")
+                    with c2:
+                        field(rev, "date", "Revision date", "p.rev.date", placeholder="12/1/2027")
+                    field(rev, "changes", "What changed (optional, one per line)", "p.rev.changes", area=True,
+                          height=90, placeholder="Added a second display in R101\nQuote due date moved to 8/15/2027")
             with dsec("Key Dates", key="p.dates"):
                 st.caption("These are the same dates as on the Timeline tab; changing one changes both.")
                 dc = st.columns(4)
@@ -2844,7 +3173,7 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                 with st.expander(f"**🏫 {room.get('name') or 'New room'}**", expanded=True,
                                  key=K(f"r.{rid}.exp")):
                     st.markdown("<span class='room-anchor'></span>", unsafe_allow_html=True)
-                    review_flag(f"Room {room.get('name') or 'New room'}")
+                    review_flag(f"room:{rid}")  # by id, so renaming the room keeps its tick
                     c1, c2, c3, c4 = st.columns([2, 2, 1, 2])
                     with c1:
                         field(room, "name", "Room name", f"r.{rid}.name", placeholder="R101",
@@ -2985,7 +3314,11 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                         c2.button("Add back", key=K(f"r.{rid}.readd.go"), on_click=readd,
                                   disabled=not st.session_state.get(rk))
                     ups = uploader("Add photos", f"photos.{rid}", PHOTO_TYPES)
+                    if bad_photos := st.session_state.get("bad_photos", {}).get(rid):
+                        st.warning("Couldn't read " + ", ".join(md_escape(n) for n in bad_photos) + " as a photo, "
+                                   "so it wasn't added. Open it on your computer, save it as a JPG and add that.")
                     if ups:
+                        st.session_state.bad_photos = {rid: []}
                         with st.spinner("Preparing photos..."):
                             for up in ups:
                                 with tempfile.TemporaryDirectory() as td:
@@ -2994,7 +3327,12 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                                     base = model.slug(room.get("name") or "room").replace(" ", "_")
                                     dst = unique_path(folder / "files" / "photos",
                                                       f"{base}_{Path(up.name).stem}.jpg")
-                                    out = pages.prepare_photo(tmp, dst)
+                                    try:
+                                        out = pages.prepare_photo(tmp, dst)
+                                    except Exception:  # noqa: BLE001 (damaged, or not really a photo)
+                                        dst.unlink(missing_ok=True)
+                                        st.session_state.bad_photos[rid].append(up.name)
+                                        continue
                                 rel = same_photo(out)  # uploaded before? reuse that file
                                 if rel in {p_["path"] for p_ in photos}:
                                     st.session_state.toast = f"{up.name} is already in this room."
@@ -3012,8 +3350,12 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                     with delete_popover(c3, K(f"r.{rid}.rm"), "Delete this room"):
                         st.write(f"Delete **{room.get('name') or 'this room'}** and its photo list? "
                                  "The photo files stay in the project folder.")
-                        st.button("Yes, delete", key=K(f"r.{rid}.rm"), type="primary",
-                                  on_click=rooms.pop, args=(ri,))
+
+                        def delete_room(ri=ri):
+                            model.delete_room(data, ri)
+                            st.session_state[K("p.roomtags")] = list(P["room_list"])
+
+                        st.button("Yes, delete", key=K(f"r.{rid}.rm"), type="primary", on_click=delete_room)
 
             def add_room():
                 r = model.new_room()
@@ -3046,9 +3388,13 @@ if tabs[5].open:  # only the open tab is drawn (faster)
                         st.markdown("🚩 **Marked for review**")
                         for m_, tab_ in marked:
                             where = f"  ·  {tab_.split(' · ')[-1]}" if isinstance(tab_, str) else ""
-                            st.button(f"{m_}{where}", key=f"revgo.{review_slug(m_)}", type="tertiary",
-                                      icon=":material/arrow_forward:", on_click=go_review,
-                                      args=(m_, tab_ if isinstance(tab_, str) else ""))
+                            with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+                                st.button(f"{model.review_label(data, m_)}{where}",
+                                          key=f"revgo.{review_slug(m_)}", type="tertiary",
+                                          icon=":material/arrow_forward:", on_click=go_review,
+                                          args=(m_, tab_ if isinstance(tab_, str) else ""))
+                                st.button("Clear", key=f"revdone.{review_slug(m_)}", type="tertiary",
+                                          on_click=data["review"].pop, args=(m_, None))
                 if result.warnings:
                     st.warning("Worth a look (you can still build):\n\n"
                                + "\n".join(f"- {w}" for w in result.warnings))
@@ -3074,19 +3420,21 @@ if tabs[5].open:  # only the open tab is drawn (faster)
                 c1, c2 = st.columns(2)
                 if c1.button("📄 Build packet PDF", type="primary",
                              disabled=bool(result.problems) or EDITING_TPL):
-                    model.save(folder, data)
-                    with st.spinner("Building..."):
-                        try:
-                            out, n = assemble.build(folder, data)
-                            st.session_state.last_build = (str(out), n)
-                            if open_after:
-                                open_in_explorer(Path(out))
-                        except assemble.FileInUse as e:
-                            st.session_state.last_build = None
-                            st.error(str(e))
-                        except Exception as e:  # noqa: BLE001
-                            st.session_state.last_build = None
-                            st.exception(e)
+                    if save_project():
+                        with st.spinner("Building..."):
+                            try:
+                                out, n = assemble.build(folder, data)
+                                st.session_state.last_build = (str(out), n)
+                                if open_after:
+                                    open_in_explorer(Path(out))
+                            except assemble.FileInUse as e:
+                                st.session_state.last_build = None
+                                st.error(str(e))
+                            except Exception as e:  # noqa: BLE001
+                                st.session_state.last_build = None
+                                st.exception(e)
+                    elif st.session_state.get("lost"):
+                        st.rerun()  # lost_page() asks what to do
                 if c2.button("📝 Word copy", disabled=EDITING_TPL,
                              help="An editable .docx of the Timeline and Project Details pages."):
                     out = folder / "output" / (Path(model.output_name(data)).stem + " - Timeline and Project Details.docx")
@@ -3275,8 +3623,5 @@ if st.session_state.get("show_preview", True):
 # ------------------------------------------------------------------ autosave
 
 save_library_if_changed()
-dump = yaml.safe_dump(data, sort_keys=False)
-if dump != st.session_state.get("saved"):
-    model.save(folder, data)
-    st.session_state.saved = dump
+save_project()
 quit_if_asked()
