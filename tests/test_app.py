@@ -350,7 +350,7 @@ def test_file_names_open_the_file(data_root, monkeypatch):
     at = start_app(data_root)
     at.session_state["main_tabs"] = "5 · Files"
     ok(at)
-    [b for b in at.button if b.label == "BOM.pdf"][0].click().run()
+    [b for b in at.button if b.label.replace("\\", "") == "BOM.pdf"][0].click().run()
     assert not at.exception, at.exception
     assert opened == [str(data_root / PROJECT / "files" / "BOM.pdf")]
     saved = data_root / model.SAVED_FILES / "bom" / "Cable list.pdf"
@@ -358,7 +358,7 @@ def test_file_names_open_the_file(data_root, monkeypatch):
     saved.write_bytes((data_root / PROJECT / "files" / "BOM.pdf").read_bytes())
     sidebar_page(at, "Settings")
     at.radio(key="settings_section").set_value("Saved files").run()
-    links = [b for b in at.button if b.label == "Cable list.pdf"]
+    links = [b for b in at.button if b.label.replace("\\", "") == "Cable list.pdf"]
     links[0].click().run()
     assert not at.exception, at.exception
     assert opened[1:] == [str(saved)]
