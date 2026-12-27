@@ -1905,7 +1905,11 @@ o.innerHTML = "<h2 style='margin:0'>RFP Builder has stopped</h2>"
   + "<p style='margin:0;opacity:.75'>You can close this tab. Your work is saved. "
   + "To start again, open RFP Builder.bat.</p>";
 d.body.appendChild(o);
-try { window.top.close(); } catch (e) {}
+// The page has to close itself: browsers ignore a close that comes from this embedded frame. If the
+// browser still refuses (a tab that was used for something else first), the message above stays.
+const c = d.createElement("script");
+c.textContent = "setTimeout(() => window.close(), 50)";
+d.body.appendChild(c);
 </script>""", height=1)
     quit_app.stop_soon()
     st.stop()
