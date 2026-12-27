@@ -116,7 +116,7 @@ def test_include_toggles_hide_sections(data_root):
 def test_photo_nudge_uses_step_setting(data_root):
     at = start_app(data_root)
     sidebar_page(at, "Settings")
-    at.radio(key="settings_section").set_value("Packet").run()
+    at.radio(key="settings_section").set_value("General").run()
     [n for n in at.number_input if n.label == "Position arrow step"][0].set_value(5).run()
     at.button(key="settings_done").click().run()
     at.session_state["main_tabs"] = "4 · Rooms"

@@ -1634,6 +1634,16 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                     "Show the blue how-to tips", key=tk,
                     help="The blue how-to boxes on the project tabs, Defaults and Pick Lists. "
                          "Hover tips (ⓘ) always stay.")
+            with st.container(border=True):
+                st.markdown("##### Rooms tab")
+                k = LK("g.nudge_step")
+                if k not in st.session_state:
+                    st.session_state[k] = int(g.get("nudge_step", 1))
+                c1, _ = st.columns(2)
+                g["nudge_step"] = int(c1.number_input(
+                    "Position arrow step", min_value=1, max_value=25, step=1, key=k,
+                    help="How far one click of the ‹ › arrows beside a photo's Position slider "
+                         "moves it (the slider runs 0 to 100)."))
     if tK is not None:  # what vendors see
         with tK:
             g = lib["general"]
@@ -1671,10 +1681,7 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                 render_logo(g, root, LK)
             with st.container(border=True):
                 st.markdown("##### Room photos")
-                k = LK("g.nudge_step")
-                if k not in st.session_state:
-                    st.session_state[k] = int(g.get("nudge_step", 1))
-                c1, c2 = st.columns(2)
+                c1, _ = st.columns(2)
                 pk_ = LK("g.photos_per_page")
                 if pk_ not in st.session_state:
                     st.session_state[pk_] = str(g.get("photos_per_page") or "4")
@@ -1684,10 +1691,6 @@ def render_library(lib: dict, root: Path, mode: str = "settings", section: str =
                                  "2": "2 (large, for details)"}.get,
                     help="What a new room starts with. Each room can still be changed on the "
                          "Rooms tab.")
-                g["nudge_step"] = int(c2.number_input(
-                    "Position arrow step", min_value=1, max_value=25, step=1, key=k,
-                    help="How far one click of the ‹ › arrows beside a photo's Position slider "
-                         "moves it (the slider runs 0 to 100)."))
     if tB is not None:
         with tB:
             g = lib["general"]
@@ -2950,7 +2953,7 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                                         "Position ↔" if direction == "x" else "Position ↕",
                                         0, 100, key=sk,
                                         help="Slide to move the view across the photo (right shows more of its right side). 50 is "
-                                             "centered; use ‹ › to nudge it (step size in Settings > Packet).")
+                                             "centered; use ‹ › to nudge it (step size in Settings > General).")
                                     a1.button("‹", key=K(f"ph.{ph['id']}.nl"), on_click=nudge,
                                               kwargs={"step": -1})
                                     a3.button("›", key=K(f"ph.{ph['id']}.nr"), on_click=nudge,
