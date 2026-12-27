@@ -4,6 +4,7 @@ Newest first. **New:** marks a new feature (listed first); other lines are chang
 
 ## v2.2.1 (2026-12-26)
 - Settings > Templates is one list: pick the default, edit or delete a template right on its row.
+- After deleting a template, file or room, the delete question closes instead of moving on to the next one.
 - The Cover Page box on the Project tab has a link to the logo settings.
 
 ## v2.2.0 (2026-12-26)

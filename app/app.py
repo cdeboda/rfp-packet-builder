@@ -407,10 +407,16 @@ def _file_refs(data: dict) -> list[str]:
             + [d_["path"] for d_ in f["product_docs"]])
 
 
+def delete_popover(host, key: str, help: str):
+    """The 🗑️ button that asks first. Each has its own open/closed state: without it, the question
+    stayed open after a delete and moved on to the next item in the list."""
+    return host.popover("🗑️", help=help, key=key + ".ask", on_change="rerun")
+
+
 def delete_file(lst: list, i: int, field_name: str | None) -> None:
     """🗑️ popover: take the file out of the project and delete it from the project folder."""
     rel = lst[i] if field_name is None else lst[i][field_name]
-    with st.popover("🗑️", help="Delete this file"):
+    with delete_popover(st, K(f"del.{rel}"), "Delete this file"):
         st.write(f"Delete **{Path(rel).name}**? It comes out of the packet and is deleted from "
                  "the project folder. Your original file elsewhere is not touched.")
         if st.button("Yes, delete", key=K(f"del.{rel}"), type="primary"):
@@ -476,7 +482,7 @@ def render_saved_files() -> None:
             for p in files:
                 c1, c2 = st.columns([8, 1], vertical_alignment="center")
                 c1.markdown(f"📄 {md_escape(p.name)} :gray[· {fsize(p.stat().st_size)}]")
-                with c2.popover("🗑️", help="Delete this saved file"):
+                with delete_popover(c2, f"svdel.{slot}.{p.name}", "Delete this saved file"):
                     st.write(f"Delete **{p.name}** from your saved files? Projects that already "
                              "use it keep their own copy.")
                     if st.button("Yes, delete", key=f"svdel.{slot}.{p.name}", type="primary"):
@@ -922,6 +928,7 @@ def render_templates(lib: dict, root: Path) -> None:
         st.session_state.settings_rerun_app = True  # the popup alone reruns otherwise
 
     def do_delete(name):
+        st.session_state[f"tpl_del.{name}.ask"] = False  # close the question
         folder = templates_dir(root) / name
         if remove_folder(folder):
             st.session_state.toast = f"Deleted template '{name}'."
@@ -949,7 +956,7 @@ def render_templates(lib: dict, root: Path) -> None:
             c2.button("✏️", key=f"tpl_edit.{name}", on_click=start_edit, args=(name,),
                       help="Edit this template in the normal tabs. Changes save straight into it. "
                            "Projects already made from it are not affected.")
-            with c3.popover("🗑️", help="Delete this template"):
+            with delete_popover(c3, f"tpl_del.{name}", "Delete this template"):
                 st.write(f"Delete the template **{md_escape(name)}**? Projects already made from it are "
                          "not affected. This can't be undone.")
                 st.button("Yes, delete", key=f"tpl_del.{name}", type="primary",
@@ -2970,7 +2977,7 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                               help="Move room up")
                     c2.button("↓", key=K(f"r.{rid}.dn"), on_click=move, args=(rooms, ri, 1),
                               help="Move room down")
-                    with c3.popover("🗑️", help="Delete this room"):
+                    with delete_popover(c3, K(f"r.{rid}.rm"), "Delete this room"):
                         st.write(f"Delete **{room.get('name') or 'this room'}** and its photo list? "
                                  "The photo files stay in the project folder.")
                         st.button("Yes, delete", key=K(f"r.{rid}.rm"), type="primary",
