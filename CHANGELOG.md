@@ -2,6 +2,9 @@
 
 Newest first. **New:** marks a new feature (listed first); other lines are changes and fixes. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- Settings > Templates has Default, Edit and Delete headings above their columns, with a thin line under them.
+
 ## v2.2.2 (2026-12-26)
 - File names in Settings > Saved files and on the Files tab are links that open the file on your computer.
 - Settings > Templates: the default circle is now beside the edit and delete buttons.

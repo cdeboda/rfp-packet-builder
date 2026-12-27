@@ -954,15 +954,22 @@ def render_templates(lib: dict, root: Path) -> None:
 
     with st.container(border=True):
         cols = [7, 1, 1, 1]
-        c1, c2, _, _ = st.columns(cols, vertical_alignment="bottom")
-        c1.markdown(f"##### Your templates :gray[({len(names)})]")
-        c2.caption("Default", text_alignment="center")
+        st.html("""<style>
+.st-key-tpl_head { border-bottom: 1px solid rgba(128, 128, 128, .25); padding-bottom: .35rem; }
+.st-key-tpl_head [data-testid="stCaptionContainer"] p { white-space: nowrap; }
+</style>""")
+        with st.container(key="tpl_head"):  # column headings, with a thin line under them
+            c1, *heads = st.columns(cols, vertical_alignment="bottom")
+            c1.markdown(f"##### Templates :gray[({len(names)})]")
+            for col, text in zip(heads, ("Default", "Edit", "Delete")):
+                col.caption(text, text_alignment="center")
         for name in ["", *names]:  # "" is Blank: no default template
             on = lib["default_template"] == name
-            c1, cd, c2, c3 = st.columns(cols, vertical_alignment="center")
+            c1, *rest = st.columns(cols, vertical_alignment="center")
+            cd, c2, c3 = (c.container(horizontal_alignment="center") for c in rest)
             label = md_escape(name) or "Blank"
             c1.markdown(f"**{label}**" if on else label)
-            with cd.container(horizontal_alignment="center"):
+            with cd:
                 st.button("", key=f"tpl_pick.{name}", type="tertiary",
                           icon=f":material/radio_button_{'checked' if on else 'unchecked'}:",
                           help="The default for new projects" if on else "Make this the default",
