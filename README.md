@@ -121,4 +121,5 @@ The code lives in a private GitHub repo. Next to the folders above it has:
 
 - **tests**: automated checks, run with `python -m pytest tests`. They use a made-up sample project, never real ones.
 - **build**: `make_python.py` (builds the python folder, leaves out libraries the builder never uses: pydeck, altair, pip, and precompiles it with Python 3.13 for a faster first start), `make_zips.py` (builds both release zips and runs `privacy_scan.py` on them), and `requirements.txt` / `python-version.txt` (what goes in the python folder).
+- **build**, on the PC: `install.py` tests a version, makes its app-only zip and installs it (data backup first, checks on a copy of the data, and the old version put back if anything fails). `browser_check.py` opens the screens you name in a hidden browser, on a copy of the data or a made-up sample. Run either with `--help`. The privacy check reads your private words from `data\private-words.txt` (one per line; never in the repo or a zip).
 - **Setup.bat**: one-time setup on a Windows PC from a copy of the repo (downloads Python and the libraries into python\ and makes the data folder).

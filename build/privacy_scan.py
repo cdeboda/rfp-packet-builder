@@ -3,8 +3,9 @@
     python build/privacy_scan.py PATH [PATH ...] [--words FILE]
 
 Fails (exit 1) on:
-- words from a private list (one per line): --words FILE, or the PRIVACY_WORDS file
-  path in the environment. Keep that list OUTSIDE the repo, e.g. in data\\.
+- words from a private list (one per line, # for a note): --words FILE, or the PRIVACY_WORDS file
+  path in the environment. Keep that list OUTSIDE the repo, e.g. in data\\. Words of up to 5
+  letters only count as whole words, so a short name doesn't match inside other words.
 - Windows user-folder paths, e-mail addresses not at example.*, phone
   numbers outside 555-01xx, dollar amounts in project or library files
 - project data that shouldn't ship: project.yaml outside app/defaults, library.yaml,
@@ -41,8 +42,14 @@ def entries(path: Path):
                 yield f.relative_to(path).as_posix(), f.read_bytes()
 
 
+def word_pattern(word: str) -> re.Pattern:
+    rx = re.escape(word)
+    return re.compile(rf"(?<![a-z0-9]){rx}(?![a-z0-9])" if len(word) < 6 else rx, re.I)
+
+
 def scan(path: Path, words: list[str]) -> list[str]:
     bad = []
+    patterns = [(w, word_pattern(w)) for w in words]
     for name, data in entries(path):
         low = "/" + name.lower()
         if any("/" + d in low for d in SKIP_DIRS):
@@ -59,8 +66,8 @@ def scan(path: Path, words: list[str]) -> list[str]:
         if ext not in TEXT_EXT:
             continue
         text = data.decode("utf-8", "ignore")
-        for w in words:
-            if w.lower() in text.lower() or w.lower() in name.lower():
+        for w, rx in patterns:
+            if rx.search(text) or rx.search(name):
                 bad.append(f"{name}: private word '{w}'")
         for label, rx in RULES:
             for m in rx.finditer(text):
@@ -78,8 +85,11 @@ def main() -> int:
     ap.add_argument("--words", default=os.environ.get("PRIVACY_WORDS"))
     args = ap.parse_args()
     words = []
-    if args.words and Path(args.words).exists():
-        words = [w.strip() for w in Path(args.words).read_text().splitlines()
+    if args.words:
+        if not Path(args.words).exists():  # never pass quietly without the list that was asked for
+            print(f"Privacy scan: no private word list at {args.words}")
+            return 1
+        words = [w.strip() for w in Path(args.words).read_text("utf-8-sig").splitlines()
                  if w.strip() and not w.startswith("#")]
     problems = [f"{p}: {b}" for p in args.paths for b in scan(Path(p), words)]
     for line in problems:
