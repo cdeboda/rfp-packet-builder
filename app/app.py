@@ -481,7 +481,7 @@ def render_saved_files() -> None:
             st.markdown(f"##### {label}" + (f" :gray[{note}]" if note else ""))
             for p in files:
                 c1, c2 = st.columns([8, 1], vertical_alignment="center")
-                c1.markdown(f"📄 {md_escape(p.name)} :gray[· {fsize(p.stat().st_size)}]")
+                file_link(c1, p, p.stat().st_size, f"svopen.{slot}.{p.name}")
                 with delete_popover(c2, f"svdel.{slot}.{p.name}", "Delete this saved file"):
                     st.write(f"Delete **{p.name}** from your saved files? Projects that already "
                              "use it keep their own copy.")
@@ -618,6 +618,19 @@ def open_in_explorer(path: Path) -> None:
             subprocess.Popen(["xdg-open", str(path)])
     except Exception as e:  # noqa: BLE001
         st.error(f"Couldn't open {path}: {e}")
+
+
+def file_link(host, path: Path, size: int, key: str) -> None:
+    """A file's name as a link that opens it in the computer's own program, with its size."""
+    st.html("""<style>
+[class*="st-key-flink_"] button { text-align: left; }
+[class*="st-key-flink_"] button p { font-weight: 500; text-decoration: underline;
+  overflow-wrap: anywhere; }
+</style>""")
+    with host.container(key=f"flink_{key}", horizontal=True, gap="xsmall", vertical_alignment="center"):
+        st.button(md_escape(path.name), key=key, type="tertiary", icon="📄", help="Open this file",
+                  wrap=True, on_click=open_in_explorer, args=(path,))
+        st.caption(f"· {fsize(size)}", width="content")
 
 
 TAB_LABELS = ["1 · Project", "2 · Timeline", "3 · Details", "4 · Rooms", "5 · Files", "6 · Build"]
@@ -2749,8 +2762,10 @@ if tabs[4].open:  # only the open tab is drawn (faster)
                     for i, rel in enumerate(list(lst)):
                         c1, c0, c5, c2, c3, c4 = st.columns([6, 1, 1, 1, 1, 1])
                         exists = (folder / rel).exists()
-                        c1.markdown(f"📄 {md_escape(Path(rel).name)} :gray[· {fsize(_size(rel))}]" if exists
-                                    else "⚠️ missing: " + Path(rel).name)
+                        if exists:
+                            file_link(c1, folder / rel, _size(rel), K(f"f.{key}.{i}.open"))
+                        else:
+                            c1.markdown("⚠️ missing: " + Path(rel).name)
                         with c0:
                             rename_file(lst, i, None, exists)
                         c2.button("↑", key=K(f"f.{key}.{i}.up"), on_click=move, args=(lst, i, -1), help="Move up")
@@ -2774,8 +2789,10 @@ if tabs[4].open:  # only the open tab is drawn (faster)
                     c1, c2, c0, c6, c3, c4, c5 = st.columns([3, 3, 1, 1, 1, 1, 1],
                                                             vertical_alignment="bottom")
                     exists = (folder / doc["path"]).exists()
-                    c1.markdown(f"📄 {md_escape(Path(doc['path']).name)} :gray[· {fsize(_size(doc['path']))}]"
-                                if exists else "⚠️ missing: " + Path(doc["path"]).name)
+                    if exists:
+                        file_link(c1, folder / doc["path"], _size(doc["path"]), K(f"pd.{doc['id']}.open"))
+                    else:
+                        c1.markdown("⚠️ missing: " + Path(doc["path"]).name)
                     with c2:
                         field(doc, "label", "Label", f"pd.{doc['id']}.label",
                               help="Desk/rack, podium, OFE hardware, furniture specs. The label is "
