@@ -2,6 +2,9 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- **Changed:** The Back and Next buttons stay pinned to the bottom of the window, without the empty space below them.
+
 ## v2.3.3 (2026-12-28)
 - **Fixed:** Files tab: the buttons beside each file show their whole icon when the preview is on.
 

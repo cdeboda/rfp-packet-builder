@@ -769,9 +769,8 @@ def link_line(key: str, before: str, link: str, **kw) -> None:
 
 
 def nav(i: int) -> None:
-    """Back / Next buttons at the bottom of a tab."""
-    st.divider()
-    b, _, n = st.columns([2, 1, 2])
+    """Back / Next buttons, pinned to the bottom of the window (styled in STICKY_JS)."""
+    b, _, n = st.container(key=f"navbar_{i}").columns([2, 1, 2])
     if i > 0:
         b.button(f"← Back: {TAB_LABELS[i - 1].split(' · ')[1]}", key=f"nav.back.{i}",
                  on_click=go_tab, args=(TAB_LABELS[i - 1],), width="stretch")
@@ -1139,6 +1138,15 @@ STICKY_JS = """
   @container (max-width: 370px) { [class*="st-key-frow_"] [data-testid="stColumn"]:first-child { flex-basis: 100% !important; } }
   @container (max-width: 500px) { [class*="st-key-frow_"] [data-testid="stHorizontalBlock"]:has(input) > [data-testid="stColumn"]:is(:first-child, :has(input)) {
     flex-basis: 100% !important; } }
+  /* Back / Next: always at the bottom of the form's side, above the page's scroll area */
+  [data-testid="stLayoutWrapper"]:has(> [class*="st-key-navbar_"]) {
+    position: fixed !important; bottom: 0; left: var(--nav-left, 0); width: var(--nav-width, 100%) !important;
+    z-index: 88; background: var(--app-bg, #fff); border-top: 1px solid rgba(128, 128, 128, .35);
+    padding: .6rem var(--nav-pad-right, 1.5rem) .6rem var(--nav-pad-left, 5rem);
+  }
+  /* just enough room below the last section for that bar, also when tabbing from field to field */
+  [data-testid="stMainBlockContainer"]:has([class*="st-key-navbar_"]) { padding-bottom: 5rem !important; }
+  [data-testid="stMain"]:has([class*="st-key-navbar_"]) { scroll-padding-bottom: 5rem; }
   .st-key-projhead { gap: .2rem !important; }
   .st-key-projhead h2 { font-size: 1.75rem !important; padding: .4rem 0 .1rem !important; }
   .st-key-projhead [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
@@ -1220,6 +1228,15 @@ STICKY_JS = """
       handle.style.display = 'none';
     }
     root.style.setProperty('--tabbar-h', (t ? t.offsetHeight : 0) + 'px');
+    // the Back / Next bar: as wide as the form's side (without its scroll bar), its buttons in line with the form
+    const main = doc.querySelector('[data-testid="stMain"]'), form = doc.querySelector('.st-key-main_tabs');
+    if (main && form) {
+      const m = main.getBoundingClientRect(), f = form.getBoundingClientRect();
+      root.style.setProperty('--nav-left', m.left + 'px');
+      root.style.setProperty('--nav-width', main.clientWidth + 'px');
+      root.style.setProperty('--nav-pad-left', Math.max(0, f.left - m.left) + 'px');
+      root.style.setProperty('--nav-pad-right', Math.max(0, m.left + main.clientWidth - f.right) + 'px');
+    }
   }
   // Drag the line between the form and the preview to resize them; double-click to reset.
   const handle = doc.createElement('div');
