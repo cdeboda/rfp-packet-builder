@@ -784,25 +784,30 @@ SCROLL_MEMORY_JS = """<script>
   // Remember how far down the project page is scrolled (only while a project's tabs are on
   // screen), so coming back from Settings can return to the same spot.
   const doc = window.parent.document, win = doc.defaultView;
-  if (!win.__rfpScrollWatch) {
-    win.__rfpScrollWatch = true;
-    doc.addEventListener('scroll', (e) => {
-      const m = doc.querySelector('[data-testid="stMain"]');
-      if (m && e.target === m && doc.querySelector('.st-key-main_tabs'))
-        win.sessionStorage.setItem('rfpProjectScroll', String(m.scrollTop));
-    }, true);
-  }
+  // A listener stops working when the frame it came from is removed (as when Defaults opens),
+  // so put in a fresh one each time.
+  if (win.__rfpScrollSave) doc.removeEventListener('scroll', win.__rfpScrollSave, true);
+  win.__rfpScrollSave = (e) => {
+    const m = doc.querySelector('[data-testid="stMain"]');
+    if (m && e.target === m && doc.querySelector('.st-key-main_tabs'))
+      win.sessionStorage.setItem('rfpProjectScroll', String(m.scrollTop));
+  };
+  doc.addEventListener('scroll', win.__rfpScrollSave, true);
 </script>"""
 
 RESTORE_SCROLL_JS = """<script>
   const doc = window.parent.document, win = doc.defaultView;
   const want = Number(win.sessionStorage.getItem('rfpProjectScroll') || 0);
-  let tries = 0;
-  (function go() {  // the page fills in over a moment, so keep trying until it's tall enough
+  let tries = 0, settled = 0, mine = false;
+  // the moment you scroll, click or type yourself, leave the page alone
+  for (const ev of ['wheel', 'mousedown', 'keydown', 'touchstart'])
+    doc.addEventListener(ev, () => { mine = true; }, {capture: true, once: true, passive: true});
+  (function go() {  // the page fills in over a moment and can shift, so hold the spot until it's steady
+    if (mine) return;
     const m = doc.querySelector('[data-testid="stMain"]');
-    if (m) m.scrollTo({top: want, behavior: 'instant'});
-    if (m && Math.abs(m.scrollTop - want) < 5) return;
-    if (++tries < 40) win.setTimeout(go, 100);
+    if (m && Math.abs(m.scrollTop - want) >= 5) { settled = 0; m.scrollTo({top: want, behavior: 'instant'}); }
+    if (m && Math.abs(m.scrollTop - want) < 5) settled++;
+    if (settled < 12 && ++tries < 60) setTimeout(go, 100);
   })();
 </script>"""
 
@@ -811,8 +816,9 @@ OUTER_BOX_JS = """<script>
   // Boxes that are not inside another box get a darker border (CSS class rfp-outer);
   // boxes inside boxes keep the light one.
   const doc = window.parent.document, win = doc.defaultView;
-  if (!win.__rfpOuterWatch) {
-    win.__rfpOuterWatch = true;
+  {
+    // a fresh watcher each time: one from a removed frame no longer works
+    if (win.__rfpOuterWatch) win.__rfpOuterWatch.disconnect();
     let queued = false;
     const mark = () => {
       queued = false;
@@ -822,7 +828,8 @@ OUTER_BOX_JS = """<script>
         e.classList.toggle('rfp-outer', !boxes.some(o => o !== e && o.contains(e)));
     };
     const later = () => { if (!queued) { queued = true; win.setTimeout(mark, 150); } };
-    new win.MutationObserver(later).observe(doc.body, {childList: true, subtree: true});
+    win.__rfpOuterWatch = new win.MutationObserver(later);
+    win.__rfpOuterWatch.observe(doc.body, {childList: true, subtree: true});
     later();
   }
 </script>"""
@@ -876,6 +883,7 @@ def scroll_to_top_if_asked() -> None:
         return
     if st.session_state.pop("restore_scroll", False):
         st.iframe(RESTORE_SCROLL_JS, height=1)
+        st.iframe(SCROLL_MEMORY_JS, height=1)
         return
     st.iframe(SCROLL_MEMORY_JS, height=1)
     if st.session_state.pop("scroll_top", False):
@@ -1147,10 +1155,10 @@ STICKY_JS = """
   [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { color: var(--rfp-on-primary, #fff) !important; }
   [data-testid="stTabs"] [data-baseweb="tab-highlight"] { display: none !important; }
   [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { font-weight: 700; }
-  /* the six project tabs shrink a little rather than being cut off when the form is narrow */
-  .st-key-main_tabs [role="tablist"] { container-type: inline-size; gap: min(.4rem, .8cqi) !important; }
+  /* the six project tabs shrink a little, then wrap, rather than being cut off when the form is narrow */
+  .st-key-main_tabs [role="tablist"] { container-type: inline-size; flex-wrap: wrap; height: auto !important; overflow: visible !important; gap: min(.4rem, .8cqi) !important; }
   .st-key-main_tabs [role="tab"] { padding: .35rem min(1rem, 1.2cqi) !important; min-width: 0; }
-  .st-key-main_tabs [role="tab"] p { font-size: min(.875rem, 2.8cqi) !important; white-space: nowrap; }
+  .st-key-main_tabs [role="tab"] p { font-size: clamp(.75rem, 2.8cqi, .875rem) !important; white-space: nowrap; }
 </style>
 <script>
 (function () {
