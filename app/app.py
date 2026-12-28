@@ -1147,6 +1147,10 @@ STICKY_JS = """
   [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { color: var(--rfp-on-primary, #fff) !important; }
   [data-testid="stTabs"] [data-baseweb="tab-highlight"] { display: none !important; }
   [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { font-weight: 700; }
+  /* the six project tabs shrink a little rather than being cut off when the form is narrow */
+  .st-key-main_tabs [role="tablist"] { container-type: inline-size; gap: min(.4rem, .8cqi) !important; }
+  .st-key-main_tabs [role="tab"] { padding: .35rem min(1rem, 1.2cqi) !important; min-width: 0; }
+  .st-key-main_tabs [role="tab"] p { font-size: min(.875rem, 2.8cqi) !important; white-space: nowrap; }
 </style>
 <script>
 (function () {
@@ -1154,6 +1158,13 @@ STICKY_JS = """
   if (doc.defaultView.__projheadWatch) return;
   doc.defaultView.__projheadWatch = true;
   const root = doc.documentElement, win = doc.defaultView;
+  // The space the form and the preview share: from the sidebar to the right edge of the window.
+  function split() {
+    const main = doc.querySelector('[data-testid="stMain"]');
+    if (!main || !main.parentElement) return null;
+    const edge = main.getBoundingClientRect().left, right = main.parentElement.getBoundingClientRect().right;
+    return right - edge > 400 ? {edge, right, left: edge + 80, width: right - edge - 160} : null;
+  }
   function update() {
     const app = doc.querySelector('.stApp');
     if (app) {
@@ -1174,34 +1185,16 @@ STICKY_JS = """
     const h = doc.querySelector('.st-key-projhead, .st-key-libhead');
     const t = doc.querySelector('.st-key-main_tabs [role="tablist"], .st-key-libtabs [role="tablist"]');
     root.style.setProperty('--projhead-h', (h ? h.offsetHeight : 0) + 'px');
-    const pv = doc.querySelector('div[data-testid="stColumn"]:has(.pv-anchor)');
-    const form = pv ? pv.previousElementSibling : null;
+    const sp = doc.querySelector('.pv-anchor') ? split() : null;
     const handle = doc.getElementById('rfp-pv-handle');
-    if (pv && form) {
+    if (sp) {
       // a width you dragged the divider to (fraction of the row for the form), if any
-      const frac = parseFloat(win.localStorage.getItem('rfpPvFrac') || '0');
-      if (frac) {
-        form.style.setProperty('flex', frac + ' 1 0%', 'important');
-        pv.style.setProperty('flex', (1 - frac) + ' 1 0%', 'important');
-        for (const c of [form, pv]) {
-          c.style.setProperty('width', 'auto', 'important');
-          c.style.setProperty('min-width', '0', 'important');
-        }
-      } else {
-        for (const c of [form, pv]) {
-          c.style.removeProperty('flex'); c.style.removeProperty('width'); c.style.removeProperty('min-width');
-        }
-      }
-      const r = pv.getBoundingClientRect(), fr = form.getBoundingClientRect();
-      const main = doc.querySelector('[data-testid="stMain"]');
-      const gap = Math.max(8, (r.left - fr.right) / 2);  // half the space between them
-      // while a tab is being built its columns can measure near 0: keep the last good sizes
-      if (fr.width > 300 && r.width > 150) {
-        root.style.setProperty('--pv-left', (r.left - gap) + 'px');
-        root.style.setProperty('--pv-width', ((main ? main.getBoundingClientRect().left + main.clientWidth : r.right + 40) - r.left + gap) + 'px');
-        root.style.setProperty('--pv-form-w', fr.width + 'px');
-        if (handle) { handle.style.display = 'block'; handle.style.left = (r.left - gap - 5) + 'px'; }
-      }
+      const frac = parseFloat(win.localStorage.getItem('rfpPvFrac') || '0') || 5 / 9;
+      const x = Math.round(sp.left + frac * sp.width);
+      root.style.setProperty('--pv-main-w', (x - sp.edge) + 'px');
+      root.style.setProperty('--pv-left', x + 'px');
+      root.style.setProperty('--pv-width', (sp.right - x) + 'px');
+      if (handle) { handle.style.display = 'block'; handle.style.left = x + 'px'; }
     } else if (handle) {
       handle.style.display = 'none';
     }
@@ -1211,18 +1204,16 @@ STICKY_JS = """
   const handle = doc.createElement('div');
   handle.id = 'rfp-pv-handle';
   handle.title = 'Drag to resize; double-click to reset';
-  handle.style.cssText = 'position:fixed;top:3.75rem;bottom:0;width:10px;cursor:col-resize;' +
+  handle.style.cssText = 'position:fixed;top:3.75rem;bottom:0;width:8px;cursor:col-resize;' +
                          'z-index:96;display:none;';
   doc.body.appendChild(handle);
   handle.addEventListener('mousedown', (e) => {
     e.preventDefault();
     doc.body.style.userSelect = 'none';
     const move = (ev) => {
-      const pv = doc.querySelector('div[data-testid="stColumn"]:has(.pv-anchor)');
-      const row = pv ? pv.parentElement : null;
-      if (!row) return;
-      const rr = row.getBoundingClientRect();
-      const f = Math.min(0.7, Math.max(0.3, (ev.clientX - rr.left) / rr.width));
+      const sp = split();
+      if (!sp) return;
+      const f = Math.min(0.7, Math.max(0.3, (ev.clientX - sp.left) / sp.width));
       win.localStorage.setItem('rfpPvFrac', f.toFixed(3));
       update();
     };
@@ -2604,11 +2595,35 @@ with _projhead:
             b2.button("Done editing", type="primary", on_click=done_editing, width="stretch")
     st.header(model.project_title(data) or folder.name)
     _yr, _rm = str(P.get("year") or "").strip(), model.rooms_label(data)
-    st.markdown("  \n".join(
+    st.markdown(" &nbsp;·&nbsp; ".join(
         [f"**Year:** {_yr}" if _yr else "**Year:** :gray[not set]",
          f"**Rooms:** {_rm}" if _rm else "**Rooms:** :gray[none yet]"]))
 st.html(STICKY_JS, unsafe_allow_javascript=True)
 PANES: dict = {}
+
+
+# The preview fills the right side from the top bar to the bottom of the window. The page's own scrolling area
+# ends at the line between them, so its scroll bar sits beside the form. STICKY_JS works out the sizes.
+PREVIEW_CSS = """<style>
+  [data-testid="stMain"] { max-width: var(--pv-main-w, 56%) !important; }
+  [data-testid="stMainBlockContainer"] { padding-right: 1.5rem !important; }
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .pv-anchor) {
+    gap: 0 !important; flex-wrap: nowrap !important; }
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .pv-anchor) > [data-testid="stColumn"]:not(:has(.pv-anchor)) {
+    flex: 1 1 100% !important; width: 100% !important; min-width: 0 !important; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.pv-anchor) {
+    flex: 0 0 0 !important; width: 0 !important; }
+  div[data-testid="stColumn"]:has(.pv-anchor) > div {
+    position: fixed !important; top: 3.75rem; bottom: 0; z-index: 95;
+    left: var(--pv-left, 60%); width: var(--pv-width, 38%) !important;
+    /* keep room for the scrollbar: a page that only just fits made it flicker on and off */
+    overflow-y: auto; scrollbar-gutter: stable; padding: 1rem 1.75rem 1.5rem 1.75rem;
+    border-left: 1px solid rgba(128, 128, 128, .35); background: var(--app-bg, #fff);
+  }
+  #rfp-pv-handle:hover { background: rgba(128, 128, 128, .25); }
+  div[data-testid="stColumn"]:has(.pv-anchor) [data-testid="stMarkdownContainer"]:has(.pv-anchor) p {
+    font-size: 1.35rem; font-weight: 700; }
+</style>"""
 
 
 def clash_notice() -> None:
@@ -2626,7 +2641,10 @@ def clash_notice() -> None:
 def panes():
     """Form on the left, page preview on the right (when the preview is on)."""
     if st.session_state.get("show_preview", True):
+        st.html(PREVIEW_CSS)
         left, right = st.columns([5, 4], gap="large")
+        right.markdown("Preview<span class='pv-anchor'></span>", unsafe_allow_html=True,
+                       help="Page numbers are filled in when the packet is built.")
     else:
         left, right = st.container(), None
     with left:
@@ -2734,8 +2752,7 @@ def review_flag(label: str, inline: bool = False) -> None:
             rv.pop(label, None)
 
     with st.container(key=("revinl_" if inline else "revflag_") + review_slug(label)):
-        st.checkbox("Review", key=k, on_change=changed,
-                    help="Mark this section to come back to. It's listed in red on the Build tab.")
+        st.checkbox("Review", key=k, on_change=changed)
 
 
 def restore_row(part: str, what: str, caption: str = "") -> None:
@@ -3404,6 +3421,8 @@ if tabs[5].open:  # only the open tab is drawn (faster)
                                + "\n".join(f"- {w}" for w in result.warnings))
                 if not result.problems and not result.warnings and not marked:
                     st.success("Everything looks complete.")
+                if result.optional:
+                    st.caption("Not attached (optional): " + ", ".join(result.optional) + ".")
             with dsec("Output", key="b.output"):
                 field(P, "output_name", "Output file name (leave blank for the default)", "p.out",
                       placeholder=model.default_output_name(data))
@@ -3538,32 +3557,12 @@ def show_pages(pane, group: str, kind: str, room_id: str = ""):
 
 
 if st.session_state.get("show_preview", True):
-    # The preview fills the right side from the top bar to the bottom of the window and
-    # scrolls on its own; the pinned title and tab bar only span the form on the left.
-    st.html("""<style>
-      div[data-testid="stColumn"]:has(.pv-anchor) > div {
-        position: fixed !important; top: 3.75rem; bottom: 0; z-index: 95;
-        left: var(--pv-left, 60%); width: var(--pv-width, 38%) !important;
-        /* keep room for the scrollbar: a page that only just fits made it flicker on and off */
-        overflow-y: auto; scrollbar-gutter: stable; padding: 1rem 1.75rem 1.5rem 1.75rem;
-        border-left: 1px solid rgba(128, 128, 128, .35); background: var(--app-bg, #fff);
-      }
-      [data-testid="stLayoutWrapper"]:has(> .st-key-projhead),
-      .st-key-main_tabs [role="tablist"] { width: var(--pv-form-w, 100%) !important; }
-      #rfp-pv-handle:hover { background: rgba(128, 128, 128, .25); }
-      div[data-testid="stColumn"]:has(.pv-anchor) [data-testid="stMarkdownContainer"]:has(.pv-anchor) p {
-        font-size: 1.35rem; font-weight: 700; }
-    </style>""")
-    pv_head = "Preview<span class='pv-anchor'></span>"
-    PV_HELP = "Page numbers are filled in when the packet is built."
     for _kind in ("cover", "timeline", "scope"):
         if PANES.get(_kind) is not None:
-            PANES[_kind].markdown(pv_head, unsafe_allow_html=True, help=PV_HELP)
             show_pages(PANES[_kind], _kind, _kind)
 
     if PANES.get("rooms") is not None:
         with PANES["rooms"]:
-            st.markdown(pv_head, unsafe_allow_html=True, help=PV_HELP)
             if data["rooms"]:
                 ids = [r["id"] for r in data["rooms"]]
                 names = {r["id"]: r.get("name") or "New room" for r in data["rooms"]}
@@ -3583,7 +3582,6 @@ if st.session_state.get("show_preview", True):
 
     if PANES.get("files") is not None:
         with PANES["files"]:
-            st.markdown(pv_head, unsafe_allow_html=True, help=PV_HELP)
             st.caption("First page of each attached PDF, in packet order.")
             f = data["files"]
             items = ([("Bill of Materials", p) for p in f["bom"]]
@@ -3609,7 +3607,6 @@ if st.session_state.get("show_preview", True):
 
     if PANES.get("build") is not None:
         with PANES["build"]:
-            st.markdown(pv_head, unsafe_allow_html=True, help=PV_HELP)
             lb = st.session_state.get("last_build")
             if lb and Path(lb[0]).exists():
                 out = Path(lb[0])

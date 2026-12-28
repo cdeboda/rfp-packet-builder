@@ -83,7 +83,7 @@ Pick lists and wording are saved as `library.yaml` in your data folder, so it tr
 
 ## Page preview
 
-The right side of each tab shows the pages that tab creates. After you change a field (press Tab or click elsewhere), the preview redraws and your change is highlighted in yellow. When a section has several pages, it jumps to the page with your change, marked with a dot. The Files tab shows the first page of each attached PDF, and the Build tab shows every page of the last build. The preview fills the right side and scrolls on its own. Drag the line between the form and the preview to make either side wider (double-click it to reset). Turn **Show page preview** off in the sidebar to give the form the full width.
+The right side of each tab shows the pages that tab creates. After you change a field (press Tab or click elsewhere), the preview redraws and your change is highlighted in yellow. When a section has several pages, it jumps to the page with your change, marked with a dot. The Files tab shows the first page of each attached PDF, and the Build tab shows every page of the last build. The preview fills the right side and scrolls on its own. The form has its own scroll bar beside that line. Drag the line between the form and the preview to make either side wider (double-click it to reset). Turn **Show page preview** off in the sidebar to give the form the full width.
 
 **Review ticks:** each section's header (and each room) has a small red **Review** tick. Tick it to mark something to come back to; everything ticked is listed in red under Checks on the Build tab until you untick it (or click **Clear** there). Click an item there to jump straight to that section.
 

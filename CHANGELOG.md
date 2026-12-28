@@ -3,6 +3,11 @@
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
 ## Unreleased
+- **Changed:** The page's scroll bar is beside the form, at the line before the preview, instead of at the far right.
+- **Changed:** All six project tabs fit when the preview is on.
+- **Changed:** Year and rooms share one line under the project title.
+- **Changed:** Build tab: missing optional files are a small grey note, so they no longer stop "Everything looks complete."
+- **Changed:** The Review ticks no longer have a ? beside each one.
 - **Changed:** Settings and Quit in the sidebar are slightly bigger.
 - **Changed:** The revision tick on the Project tab is now "Add revision number" and sits above the logo link.
 - **Changed:** Details tab: unticking a section no longer shows a note saying it's left out and kept.

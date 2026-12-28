@@ -25,6 +25,7 @@ class Part:
 class Check:
     problems: list[str] = field(default_factory=list)   # stop the build
     warnings: list[str] = field(default_factory=list)   # worth a look
+    optional: list = field(default_factory=list)  # not attached, and fine without
 
 
 IN_USE_MSG = ("{name} is open in another program (like Acrobat or Word), so it can't be "
@@ -100,9 +101,9 @@ def check(folder: Path, data: dict) -> Check:
     if not f["drawings"]:
         res.warnings.append("No line drawings attached (Files tab).")
     if not f["architectural"]:
-        res.warnings.append("No architectural drawings attached (optional).")
+        res.optional.append("architectural drawings")
     if not f["product_docs"]:
-        res.warnings.append("No product documentation attached (optional).")
+        res.optional.append("product documentation")
     all_paths = f["bom"] + f["drawings"] + f["architectural"] + [d["path"] for d in f["product_docs"]]
     for rel in all_paths:
         fp = folder / rel

@@ -173,6 +173,12 @@ def test_typed_file_name_is_made_safe(data_root, typed, name):
     assert model.output_name(data).startswith(name)
 
 
+def test_missing_optional_files_are_not_warnings(data_root):
+    result = assemble.check(data_root / PROJECT, model.load(data_root / PROJECT))
+    assert result.optional == ["architectural drawings", "product documentation"]
+    assert not any("architectural" in w or "documentation" in w for w in result.warnings)
+
+
 def test_deleted_room_stays_deleted(data_root):
     data = model.load(data_root / PROJECT)
     rid = data["rooms"][0]["id"]
