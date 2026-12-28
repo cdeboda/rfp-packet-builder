@@ -1134,6 +1134,11 @@ STICKY_JS = """
   [class*="st-key-frow_"] [data-testid="stColumn"]:has(input) { flex: 1 1 7rem !important; }
   [class*="st-key-frow_"] [data-testid="stColumn"]:not(:first-child) button {
     padding: 0 .5rem !important; min-width: 2.25rem !important; }
+  /* narrow: the name (and label) on their own lines, the buttons together below */
+  [class*="st-key-frow_"] { container-type: inline-size; }
+  @container (max-width: 370px) { [class*="st-key-frow_"] [data-testid="stColumn"]:first-child { flex-basis: 100% !important; } }
+  @container (max-width: 500px) { [class*="st-key-frow_"] [data-testid="stHorizontalBlock"]:has(input) > [data-testid="stColumn"]:is(:first-child, :has(input)) {
+    flex-basis: 100% !important; } }
   .st-key-projhead { gap: .2rem !important; }
   .st-key-projhead h2 { font-size: 1.75rem !important; padding: .4rem 0 .1rem !important; }
   .st-key-projhead [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
