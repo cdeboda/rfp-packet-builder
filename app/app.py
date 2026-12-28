@@ -1275,6 +1275,10 @@ PANEL_CSS = """<style>
     position: absolute !important; top: 10px; right: 72px; width: auto !important; z-index: 5;
   }
   div[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-revflag_"]) > div { position: static !important; }
+  /* no restore button in the panel: the tick goes at the right edge, where that button would be */
+  div[data-testid="stExpander"]:not(:has(div[class*="st-key-rsthead_"])) div[class*="st-key-revflag_"],
+  div[data-testid="stExpander"]:not(:has(div[class*="st-key-rsthead_"])) div[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-revflag_"]) {
+    right: 12px; }
   div[class*="st-key-revflag_"] label p, div[class*="st-key-revinl_"] label p {
     font-size: .8rem; color: var(--rfp-red, #C62828); }
   div[class*="st-key-revinl_"] { align-items: flex-end; }
