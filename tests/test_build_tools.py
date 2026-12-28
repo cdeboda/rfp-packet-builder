@@ -26,6 +26,7 @@ def pretend(tmp_path, monkeypatch):
     folder = tmp_path / "RFP Builder"
     tool.write_files(OLD, folder)
     tool.write_files({"data/library.yaml": b"a: 1\n", "data/FY28/Example/project.yaml": b"b: 2\n"}, folder)
+    monkeypatch.setattr(tool, "HOME", tmp_path / "build")
     monkeypatch.setattr(tool, "ZIPS", tmp_path / "zips")
     tool.ZIPS.mkdir()
     with zipfile.ZipFile(tool.app_zip("1.0.1"), "w") as z:

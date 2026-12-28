@@ -15,7 +15,8 @@ in that case, because it doesn't replace python\\.
 The data is a folder of files. It is only ever read here: checks run on a temporary copy, and the backup is a zip in
 backups\\, skipped when nothing changed since the newest one. The private word list for the privacy check is
 data\\private-words.txt (or --words FILE); the names in your projects are added to it each time.
-The test folder is .rfp-builder-build in the user's home folder: the test tools and the zips.
+The test folder is Claude\\rfp-builder-build in the user's home folder: the test tools, the zips, and tmp\\ for the
+temporary copies, which are deleted at the end of each run.
 """
 import argparse
 import datetime as dt
@@ -35,7 +36,7 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-HOME = Path.home() / ".rfp-builder-build"
+HOME = Path.home() / "Claude" / "rfp-builder-build"
 ZIPS = HOME / "zips"
 VENV_PYTHON = HOME / "venv" / "Scripts" / "python.exe"
 LAUNCHER = "RFP Builder.bat"
@@ -87,6 +88,11 @@ def app_zip(version: str) -> Path:
 
 
 # ---- folders of files ----
+def temp_folder(prefix: str) -> str:
+    (HOME / "tmp").mkdir(parents=True, exist_ok=True)
+    return tempfile.mkdtemp(prefix=prefix, dir=HOME / "tmp")
+
+
 def writable(path: Path) -> None:
     """OneDrive marks folders and files read-only, which stops Windows from replacing or deleting them."""
     if path.exists():
@@ -244,7 +250,7 @@ def start_check(files: dict[str, bytes], install: Path) -> None:
     """Start these files in a temporary builder folder with a copy of the data and the installed Python."""
     version = version_of(files)
     python = install / "python" / "python.exe"
-    stage = Path(tempfile.mkdtemp(prefix="rfp-check-")).resolve()
+    stage = Path(temp_folder("rfp-check-")).resolve()
     try:
         write_files(files, stage)
         shutil.copytree(install / "data", stage / "data", copy_function=shutil.copyfile)
@@ -325,7 +331,7 @@ def cmd_zips(a) -> None:
                       "make_zips.py")
     words = private_words(a.install, a.words or a.install / "data" / WORDS_FILE)
     ZIPS.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix="rfp-zips-"))
+    stage = Path(temp_folder("rfp-zips-"))
     try:
         repo = commit_files(a.commit, ".")
         write_files(repo, stage / "repo")  # exactly the commit, whatever is in the working folder
@@ -409,7 +415,7 @@ def cmd_install(a) -> None:
     before = folder_hashes(install / "data")
     back_up(install, version, before)
     start_check(files, install)  # nothing is replaced yet, so nothing to undo
-    safe = Path(tempfile.mkdtemp(prefix="rfp-old-app-"))  # on disk too, in case this is interrupted
+    safe = Path(temp_folder("rfp-old-app-"))  # on disk too, in case this is interrupted
     write_files(old, safe)
     try:
         need(not running(install), "RFP Builder was opened. Nothing was replaced")
@@ -444,7 +450,7 @@ def cmd_start_check(a) -> None:
 
 
 def cmd_setup(a) -> None:
-    HOME.mkdir(exist_ok=True)
+    HOME.mkdir(parents=True, exist_ok=True)
     if not VENV_PYTHON.exists():
         subprocess.run([sys.executable, "-m", "venv", str(HOME / "venv")], check=True)
     subprocess.run([str(VENV_PYTHON), "-m", "pip", "install", "-q", "--disable-pip-version-check",

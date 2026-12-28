@@ -17,10 +17,9 @@ import argparse
 import json
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
-from install import app_env, healthy, project_folders, remove, start_server, use_own_data
+from install import app_env, healthy, project_folders, remove, start_server, temp_folder, use_own_data
 
 REPO = Path(__file__).resolve().parent.parent
 TABS = ["Project", "Timeline", "Details", "Rooms", "Files", "Build"]
@@ -126,7 +125,7 @@ def main() -> int:
         a.shots.mkdir(parents=True, exist_ok=True)
 
     problems: list[str] = []
-    tmp = Path(tempfile.mkdtemp(prefix="rfp-browser-")).resolve()
+    tmp = Path(temp_folder("rfp-browser-")).resolve()
     try:
         shutil.copytree(a.app, tmp / "app", ignore=shutil.ignore_patterns("__pycache__"), copy_function=shutil.copyfile)
         for name in ("README.md", "CHANGELOG.md"):  # shown in Settings > About
