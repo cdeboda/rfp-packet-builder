@@ -1126,6 +1126,14 @@ STICKY_JS = """
   [class*="st-key-photocard_"] [data-testid="stHorizontalBlock"]:has(.stSlider) > [data-testid="stColumn"]:not(:nth-child(2)) {
     flex: 0 0 auto !important; width: auto !important; }
   [class*="st-key-photocard_"] .stSlider [data-baseweb="slider"] { padding-left: .4rem; padding-right: .4rem; }
+  /* file rows: each button as wide as its icon; the name (and label) take the rest */
+  [class*="st-key-frow_"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]) { gap: .35rem !important; }
+  [class*="st-key-frow_"] [data-testid="stColumn"] {
+    flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; }
+  [class*="st-key-frow_"] [data-testid="stColumn"]:first-child,
+  [class*="st-key-frow_"] [data-testid="stColumn"]:has(input) { flex: 1 1 7rem !important; }
+  [class*="st-key-frow_"] [data-testid="stColumn"]:not(:first-child) button {
+    padding: 0 .5rem !important; min-width: 2.25rem !important; }
   .st-key-projhead { gap: .2rem !important; }
   .st-key-projhead h2 { font-size: 1.75rem !important; padding: .4rem 0 .1rem !important; }
   .st-key-projhead [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
@@ -3134,7 +3142,8 @@ if tabs[4].open:  # only the open tab is drawn (faster)
                 lst = data["files"][key]
                 with dsec(label, key=f"files.{key}", note=count_note([_size(r) for r in lst])):
                     for i, rel in enumerate(list(lst)):
-                        c1, c0, c5, c2, c3, c4 = st.columns([6, 1, 1, 1, 1, 1])
+                        c1, c0, c5, c2, c3, c4 = st.container(key=f"frow_{key}_{i}").columns(
+                            [6, 1, 1, 1, 1, 1])
                         exists = (folder / rel).exists()
                         if exists:
                             file_link(c1, folder / rel, _size(rel), K(f"f.{key}.{i}.open"))
@@ -3160,8 +3169,8 @@ if tabs[4].open:  # only the open tab is drawn (faster)
                       note=count_note([_size(d_["path"]) for d_ in data["files"]["product_docs"]])):
                 docs = data["files"]["product_docs"]
                 for i, doc in enumerate(list(docs)):
-                    c1, c2, c0, c6, c3, c4, c5 = st.columns([3, 3, 1, 1, 1, 1, 1],
-                                                            vertical_alignment="bottom")
+                    c1, c2, c0, c6, c3, c4, c5 = st.container(key=f"frow_{doc['id']}").columns(
+                        [3, 3, 1, 1, 1, 1, 1], vertical_alignment="bottom")
                     exists = (folder / doc["path"]).exists()
                     if exists:
                         file_link(c1, folder / doc["path"], _size(doc["path"]), K(f"pd.{doc['id']}.open"))
