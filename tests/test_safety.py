@@ -260,7 +260,7 @@ def test_revision_place_in_the_name_pattern(data_root):
 
 def test_revision_boxes(data_root):
     at = start_app(data_root)
-    [c for c in at.checkbox if c.label.startswith("This is a revision")][0].check().run()
+    [c for c in at.checkbox if c.label == "Add revision number"][0].check().run()
     assert not at.exception, at.exception
     rev = yaml.safe_load((data_root / PROJECT / model.PROJECT_FILE).read_text(encoding="utf-8"))["project"]["revision"]
     assert rev["on"] is True and rev["number"] == "2" and rev["date"]

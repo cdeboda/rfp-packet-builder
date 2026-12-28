@@ -2,6 +2,11 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- **Changed:** Settings and Quit in the sidebar are slightly bigger.
+- **Changed:** The revision tick on the Project tab is now "Add revision number" and sits above the logo link.
+- **Changed:** Details tab: unticking a section no longer shows a note saying it's left out and kept.
+
 ## v2.3.0 (2026-12-27)
 - **New:** Revisions (off unless you tick it on the Project tab, under Cover Page): prints Rev 2, its date and what changed on the cover, and adds Rev 2 to the page footers and the file name.
 - **New:** Project actions > Restore a backup puts a project back the way it was at an earlier time.

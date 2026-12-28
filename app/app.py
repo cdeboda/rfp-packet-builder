@@ -2408,6 +2408,9 @@ with st.sidebar:
 .st-key-sb_footer { border-top: 1px solid rgba(128, 128, 128, .25); padding-top: .6rem; gap: .2rem; }
 .st-key-sb_footer button { min-height: 0; padding: 0; opacity: .55; }
 .st-key-sb_footer button p, .st-key-sb_footer button span { font-size: .75rem; }
+/* Settings and Quit are slightly bigger than the version line (same size as in Portfolio Manager) */
+.st-key-open_settings button p, .st-key-open_settings button span,
+.st-key-quit button p, .st-key-quit button span { font-size: .875rem !important; }
 .st-key-sb_footer button:hover { opacity: .9; }
 </style>""", unsafe_allow_html=True)
     with st.container(key="sb_footer"):
@@ -2804,8 +2807,6 @@ if tabs[0].open:  # only the open tab is drawn (faster)
                     field(P, "cover_line", "Cover page title line", "p.cover",
                           placeholder=model.SETTINGS["cover_line"],
                           help="Leave blank to use the default from 📝 Defaults > Project.")
-                link_line("logo", "Add or change the logo in", "⚙️ Settings > Packet",
-                          on_click=open_settings, args=("Packet",))
                 rev = P["revision"]
                 vk = K("p.rev.on")
                 if vk not in st.session_state:
@@ -2817,8 +2818,8 @@ if tabs[0].open:  # only the open tab is drawn (faster)
                         rev["date"] = st.session_state[dk] = f"{now_.tm_mon}/{now_.tm_mday}/{now_.tm_year}"
 
                 rev["on"] = st.checkbox(
-                    "This is a revision of a packet I already sent", key=vk, on_change=rev_ticked,
-                    help="Prints the revision, its date and what changed on the cover, and adds it to the page "
+                    "Add revision number", key=vk, on_change=rev_ticked,
+                    help="For a packet you already sent. Prints the revision, its date and what changed on the cover, and adds it to the page "
                          "footers and the file name, so the packet you sent before isn't replaced.")
                 if rev["on"]:
                     c1, c2 = st.columns(2)
@@ -2829,6 +2830,8 @@ if tabs[0].open:  # only the open tab is drawn (faster)
                         field(rev, "date", "Revision date", "p.rev.date", placeholder="12/1/2027")
                     field(rev, "changes", "What changed (optional, one per line)", "p.rev.changes", area=True,
                           height=90, placeholder="Added a second display in R101\nQuote due date moved to 8/15/2027")
+                link_line("logo", "Add or change the logo in", "⚙️ Settings > Packet",
+                          on_click=open_settings, args=("Packet",))
             with dsec("Key Dates", key="p.dates"):
                 st.caption("These are the same dates as on the Timeline tab; changing one changes both.")
                 dc = st.columns(4)
@@ -2950,7 +2953,6 @@ def requirement_box(cat: str, req: dict) -> None:
                             help=f"Untick to leave {cat} out of the packet and hide it here. "
                                  "The text is kept for if you tick it again.")
         if not S[sk]:
-            st.caption(f"{cat} is left out of the packet. Its text is kept.")
             return
     field(req, cat, f"{cat} requirements",
           f"s.req.{cat}", area=True, height=160)
@@ -2990,8 +2992,6 @@ if tabs[2].open:  # only the open tab is drawn (faster)
                 if S["include_design_intent"]:
                     field(S, "design_intent", "Design Intent (paragraph)", "s.intent", area=True,
                           height=100, label_visibility="collapsed")
-                else:
-                    st.caption("Design Intent is left out of the packet. Its text is kept.")
 
             with dsec("System Requirements", review=False):  # its sub-sections have the ticks
                 data.get("review", {}).pop("System Requirements", None)
@@ -3038,8 +3038,6 @@ if tabs[2].open:  # only the open tab is drawn (faster)
                               qty_required=False, furniture=True)
                     field(S, "furniture_note", "Furniture note (optional, printed under the table)",
                           "s.furn.note", placeholder="See attached documents for more information")
-                else:
-                    st.caption("Furniture is left out of the packet. Its list is kept.")
             with dsec("Owner Furnished Equipment"):
                 restore_row("ofe", "the OFE list")
                 qty_table(S["ofe"], "ofe", LIB, "OFE", installed=True, qty_required=True)
@@ -3060,8 +3058,6 @@ if tabs[2].open:  # only the open tab is drawn (faster)
                 if S["include_deinstallation"]:
                     qty_table(S["deinstallation"], "deinst", LIB, "Deinstallation", installed=False,
                               qty_required=False)
-                else:
-                    st.caption("Deinstallation is left out of the packet. Its list is kept.")
 
             with dsec("Deliverables"):
                 restore_row("deliverables", "the deliverables")
