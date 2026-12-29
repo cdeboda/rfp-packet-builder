@@ -83,6 +83,13 @@ def last_tag(commit: str, version: str) -> str:
     return "v" + max(older, key=version_key)
 
 
+def python_mark(files: dict[str, bytes]) -> str:
+    """What app\\PYTHON.txt must say: Python's version, and a hash that changes when python\\ has to be rebuilt. The
+    app's updater compares it to see whether an update also needs the new python folder from the full zip."""
+    text = b"".join(files[n].replace(b"\r\n", b"\n") for n in sorted(PYTHON_FILES))
+    return f"{files['build/python-version.txt'].decode().strip()} {hashlib.sha256(text).hexdigest()[:12]}"
+
+
 def app_zip(version: str) -> Path:
     return ZIPS / f"RFP Builder v{version} (app only).zip"  # the name make_zips.py gives it
 
@@ -329,6 +336,8 @@ def cmd_zips(a) -> None:
     rebuild = PYTHON_FILES & changed
     need(not rebuild, f"{', '.join(sorted(rebuild))} changed since {tag}: build the full zip with make_python.py and "
                       "make_zips.py")
+    mark = python_mark(commit_files(a.commit, *PYTHON_FILES))
+    need(files["app/PYTHON.txt"].decode().strip() == mark, f"app/PYTHON.txt must say: {mark}")
     words = private_words(a.install, a.words or a.install / "data" / WORDS_FILE)
     ZIPS.mkdir(parents=True, exist_ok=True)
     stage = Path(temp_folder("rfp-zips-"))
@@ -337,31 +346,27 @@ def cmd_zips(a) -> None:
         write_files(repo, stage / "repo")  # exactly the commit, whatever is in the working folder
         (stage / "words.txt").write_text("\n".join(words), "utf-8")
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PRIVACY_WORDS": str(stage / "words.txt")}
-        options = ["--with-readme"] * ("README.md" in changed) + ["--with-launcher"] * (LAUNCHER in changed)
         subprocess.run([sys.executable, str(stage / "repo" / "build" / "make_zips.py"), "--app-only", "--out",
-                        str(stage / "out"), *options], env=env, check=True)
+                        str(stage / "out")], env=env, check=True)
         subprocess.run([sys.executable, str(stage / "repo" / "build" / "privacy_scan.py"), str(stage / "repo")],
                        env=env, check=True)
         made = stage / "out" / app_zip(version).name
-        check_zip(made, files, changed)
+        check_zip(made, files)
         shutil.copyfile(made, app_zip(version))
     finally:
         remove(stage)
     path = app_zip(version)
     print(f"Zip for {version} ({a.commit}) checked against the commit; no personal data ({len(words)} private words)")
-    print(f"Changed since {tag}, so also in the zip: "
-          + (", ".join(n for n in TOP_FILES[1:] if n in changed) or "nothing besides the changelog"))
     print(f"{path}  {path.stat().st_size:,} bytes  sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}")
 
 
-def check_zip(path: Path, files: dict[str, bytes], changed: set[str] | None = None) -> None:
-    """The zip holds exactly the commit's app and CHANGELOG, plus the README and launcher if they changed."""
+def check_zip(path: Path, files: dict[str, bytes]) -> None:
+    """The zip holds exactly the commit's app, changelog, readme and launcher."""
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
         inside = {n: z.read(n) for n in names}
     need(len(inside) == len(names), f"{path.name} has a file twice")
-    must = {n for n in files if n.startswith("app/")} | {"CHANGELOG.md"} | (set(TOP_FILES) & (changed or set()))
-    need(must <= set(inside) and all(files.get(n) == c for n, c in inside.items()), f"{path.name} doesn't match the commit")
+    need(inside == files, f"{path.name} doesn't match the commit")
 
 
 # ---- install ----

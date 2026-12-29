@@ -75,7 +75,7 @@ Defaults and Pick Lists are buttons at the bottom of the sidebar and open as pag
 - **Templates**: one list of your templates. Click the circle beside one to make it the default (Blank for none), **✏️** to edit a template, or **🗑️** to delete it.
 - **Saved files**: your saved files (BOM, line drawings, architectural drawings, product docs) kept in a **Saved Files** folder inside your data folder. Upload or delete them here, or click a name to open the file (saving changes to it changes your saved copy); add them to a project from its Files tab.
 - **Backups**: how often each project saves a backup copy of its project file, and how many to keep. `library.yaml` is backed up the same way, in a **Settings Backups** folder inside your data folder; if it's ever damaged, the builder offers the newest backup at startup.
-- **About**: the version and build date, what's new in this version, where your data and the app are, the library versions, and the full changelog and README. The small version link at the bottom of the sidebar opens it too.
+- **About**: the version, **Check for updates** and **Install update** (see Updating below), what's new in this version, the full changelog, where your files are, and this readme. **Copy details** copies the versions and folders for a problem report. The small version link at the bottom of the sidebar opens it too.
 
 Pick lists and wording are saved as `library.yaml` in your data folder, so it travels with your projects. Pick lists show up in every project right away. Default wording only applies to new Blank projects, so changing it never rewrites a packet you've already made. To pull new defaults into an existing project, use a section's **↩️** button and pick **📝 Defaults** (available for cover wording, contact details, timeline phases, Control, deliverables and notes; timeline dates are kept).
 
@@ -106,12 +106,20 @@ Each room page has the same header as the rest of the packet and a measurements 
 
 ## Updating
 
-Each release on GitHub has two zips:
+To see if there's a newer version, choose **Check for updates** in ⚙️ Settings > About. It shows what's new in every version since yours. This needs internet, and it sends nothing about your projects. The app asks GitHub only when you choose it, unless you tick **Check when the app starts** there. It then shows **Update available** beside the version at the bottom of the sidebar when there is one. It never installs anything by itself.
 
-- **RFP Builder vX.Y.Z (app only).zip**: open it and drag everything inside onto your **RFP Builder** folder, replacing what's there. It holds the **app** folder and CHANGELOG.md (plus README.md and the launcher when they changed).
-- **RFP Builder vX.Y.Z (full).zip**: the whole builder with an empty **data** folder, for a new PC or when Python or its libraries change (the release notes say so).
+**Install update** then downloads the new version, checks that it arrived intact, backs up your data, replaces the program files and starts the app again. Your data stays as it is. If the new version doesn't start, the old one is put back. Keep the black window open meanwhile. The last 5 backups made before updates are kept.
 
-Your **data** folder is never replaced. Close the builder (the black window) before updating.
+Now and then a version also needs a newer Python. The download is then much larger, and a new black window opens to finish the update while the old one closes. If it fails, both the old app and the old Python are put back.
+
+If the update is cut off, for example by a power loss, the next start puts the old version back.
+
+To update by hand, close the builder (the black window) first. Each release on GitHub has one or two zips:
+
+- **RFP Builder vX.Y.Z (app only).zip**: open it and drag everything inside onto your **RFP Builder** folder, replacing what's there.
+- **RFP Builder vX.Y.Z (full).zip**: the whole builder with an empty **data** folder, for a new PC or when Python or its libraries change (the release notes say so). A release without one links to the last one that has it.
+
+Your **data** folder is never replaced.
 
 Updating from before v2.0.0: the first start moves your old **Projects** folder to **data** and your settings into `data\settings.json`, and removes the old "Start RFP Builder.bat" once "RFP Builder.bat" is there. Nothing else changes.
 
@@ -119,8 +127,9 @@ Updating from before v2.0.0: the first start moves your old **Projects** folder 
 
 ## For development
 
-The code lives in a private GitHub repo. Next to the folders above it has:
+The code lives in a GitHub repo. Next to the folders above it has:
 
+- **app\run.py** starts the app for the launcher, and **app\updates.py** installs updates. `app\PYTHON.txt` says which python folder a version needs; a test fails with the right text when it's out of date.
 - **tests**: automated checks, run with `python -m pytest tests`. They use a made-up sample project, never real ones.
 - **build**: `make_python.py` (builds the python folder, leaves out libraries the builder never uses: pydeck, altair, pip, and precompiles it with Python 3.13 for a faster first start), `make_zips.py` (builds both release zips and runs `privacy_scan.py` on them), and `requirements.txt` / `python-version.txt` (what goes in the python folder).
 - **build**, on the PC: `install.py` tests a version, makes its app-only zip and installs it (data backup first, checks on a copy of the data, and the old version put back if anything fails). `browser_check.py` opens the screens you name in a hidden browser, on a copy of the data or a made-up sample. Run either with `--help`. The privacy check reads your private words from `data\private-words.txt` (one per line; never in the repo or a zip).

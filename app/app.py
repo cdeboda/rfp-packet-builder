@@ -17,13 +17,16 @@ import sys
 import tempfile
 import time
 import uuid
+from datetime import date
 from pathlib import Path
+from urllib.parse import quote
 
 import streamlit as st
 import yaml
 from PIL import Image, ImageOps
 
 import quit_app
+import updates
 from packet import assemble, defaults as D, library, model, pages, preview, safety
 
 try:  # iPhone HEIC photos, if pillow-heif is installed
@@ -2073,8 +2076,10 @@ def quit_if_asked() -> None:
             st.session_state.gen = st.session_state.get("gen", 0) + 1
             st.rerun()
         return
+    installing = st.session_state.get("installing")  # the version run.py installs once the app has stopped
+    folder = str(st.session_state.get("folder") or "")
     st.iframe("""<script>
-const d = window.parent.document;
+const d = window.parent.document, newVersion = "NEW_VERSION";  // set while an update is installed
 const s = d.createElement("style");  // hide Streamlit's "Connection error" box once the server is gone
 s.textContent = '[data-testid="stDialog"],[role="dialog"]{display:none!important}';
 d.head.appendChild(s);
@@ -2086,13 +2091,28 @@ o.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-
 o.innerHTML = "<h2 style='margin:0'>RFP Builder has stopped</h2>"
   + "<p style='margin:0;opacity:.75'>You can close this tab. Your work is saved. "
   + "To start again, open RFP Builder.bat.</p>";
+if (newVersion) o.innerHTML = "<h2 style='margin:0'>Installing version " + newVersion + "</h2>"
+  + "<p id='rfp-updating' style='margin:0;opacity:.75;max-width:34rem'>This takes a moment. Keep the black window "
+  + "open. If this version has a newer Python, a new black window takes over.</p>";
 d.body.appendChild(o);
 // The page has to close itself: browsers ignore a close that comes from this embedded frame. If the
 // browser still refuses (a tab that was used for something else first), the message above stays.
 const c = d.createElement("script");
-c.textContent = "setTimeout(() => window.close(), 50)";
+c.textContent = newVersion ? `(async () => {  // wait until the app has stopped and answers again, then load it
+  let stopped = false;
+  for (const end = Date.now() + 900000; Date.now() < end;) {
+    await new Promise(done => setTimeout(done, 700));
+    let up = false;
+    try { up = (await fetch("/_stcore/health", { cache: "no-store" })).ok; } catch { }
+    if (!up) stopped = true;
+    else if (stopped) return location.assign("/?updated=${newVersion}REOPEN");
+  }
+  document.getElementById("rfp-updating").textContent =
+    "The app hasn't started again. The black window says what happened.";
+})()` : "setTimeout(() => window.close(), 50)";
 d.body.appendChild(c);
-</script>""", height=1)
+</script>""".replace("NEW_VERSION", installing or "").replace(
+        "REOPEN", "&reopen=" + quote(folder, safe="") if folder else ""), height=1)
     quit_app.stop_soon()
     st.stop()
 
@@ -2134,36 +2154,155 @@ def _lib_version(name: str) -> str:
         return "?"
 
 
+def nice_date(text: str) -> str:
+    """'2026-12-29' -> 'Dec 29, 2026'; anything else stays as it is."""
+    try:
+        d = date.fromisoformat(text)
+    except ValueError:
+        return text
+    return f"{d:%b} {d.day}, {d.year}"
+
+
+ABOUT_CSS = """<style>
+.st-key-about_result { border-top: 1px solid rgba(128, 128, 128, .25); padding-top: .75rem; }
+.st-key-about_details button { min-height: 0; padding: .1rem .6rem; }
+.st-key-about_details button p { font-size: .8rem; }
+</style>"""
+
+
+def about_updates(ver: str, built: str) -> None:
+    """The version, "Check for updates", and what the check found."""
+    ss = st.session_state
+    with st.container(border=True):
+        c1, c2 = st.columns([3, 1.3], vertical_alignment="center")
+        c1.markdown(f"**RFP Builder {ver}**" + (f"  \n:small[:gray[Built {nice_date(built)}]]" if built else ""))
+        if c2.button("Check for updates", key="check_updates", width="stretch"):
+            ss.pop("confirm_update", None)
+            ss.update_message = ""
+            try:
+                with st.spinner("Checking"):
+                    updates.check_now(APP_HOME, ver)
+                ss.update_checked = True
+            except updates.UpdateError as e:
+                ss.update_message = str(e)
+
+        def save_choice() -> None:
+            save_settings({**load_settings(), "check_updates": ss.cfg_check_updates})
+        if "cfg_check_updates" not in ss:
+            ss.cfg_check_updates = load_settings().get("check_updates") is True
+        st.checkbox("Check when the app starts", key="cfg_check_updates", on_change=save_choice)
+
+        new = updates.latest
+        if not (ss.get("update_message") or new and (new["newer"] or ss.get("update_checked"))):
+            return
+        with st.container(key="about_result"):
+            if ss.get("update_message"):
+                st.caption(ss.update_message)
+                return
+            if not new["newer"]:
+                st.caption("You have the newest version." if new["newest"] == ver else
+                           f"You have {ver}. The newest release is {new['newest']}.")
+                return
+            st.markdown(f"**RFP Builder {new['newest']} is available**"
+                        + (f" · released {nice_date(new['date'])}" if new["date"] else ""))
+            if new["notes"].strip():
+                with st.expander(f"What's new since {ver}" if new["versions"] > 1 else f"What's new in {new['newest']}"):
+                    st.markdown(new["notes"])
+            if ss.get("confirm_update") == new["newest"]:
+                confirm_update(ver, new["newest"])
+                return
+            with st.container(horizontal=True, vertical_alignment="center"):
+                if new["can_install"] and st.button("Install update", type="primary", key="install_update"):
+                    ss.confirm_update = new["newest"]
+                    st.rerun(scope="fragment")
+                st.link_button("Open the download page", new["page"], type="tertiary")
+            if not new["can_install"]:
+                st.caption("This one can't be installed from here. The steps are under Updating in the readme below.")
+
+
+def confirm_update(ver: str, newest: str) -> None:
+    ss = st.session_state
+    st.markdown(f"**Install version {newest}?** The app downloads it from GitHub, backs up your data and starts "
+                f"again. Your data stays as it is. If the new version doesn't start, {ver} is put back. "
+                "Finish anything open in other windows first.")
+    with st.container(horizontal=True):
+        go = st.button("Install", type="primary", key="install_yes")
+        if st.button("Cancel", key="install_no"):
+            del ss["confirm_update"]
+            st.rerun(scope="fragment")
+    if not go:
+        return
+    work = None
+    try:
+        with st.spinner(f"Downloading version {newest}"):
+            work = updates.download(APP_HOME, ver, newest)
+        with st.spinner("Backing up your data"):
+            updates.back_up(APP_HOME, newest)
+        updates.hand_over(work)
+    except (updates.UpdateError, OSError) as e:
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
+        ss.pop("confirm_update", None)
+        ss.update_message = str(e) if isinstance(e, updates.UpdateError) else (
+            f"Your data couldn't be backed up ({e}), so nothing was installed.")
+        st.rerun(scope="fragment")
+    ss.update(installing=newest, quitting=True, settings_open=False)
+    st.rerun()
+
+
 def settings_about() -> None:
+    import platform
     ver, built = app_version()
+    st.markdown(ABOUT_CSS, unsafe_allow_html=True)
     st.markdown("##### About")
-    st.markdown(f"**RFP Builder {ver}**" + (f" · built {built}" if built else ""))
     st.caption("Builds project information packets for requesting vendor proposals and quotes. "
-               "It runs only on this computer.")
+               "It runs only on this computer, and nothing about your projects is ever sent anywhere.")
+    about_updates(ver, built)
     head, changes = latest_changes(ver)
     if changes:
-        with st.expander(f"What's new in {head}"):
+        with st.expander(f"What's new in {head.removeprefix('v')}"):
             st.markdown(changes)
+    about_file("Changelog", "CHANGELOG.md")
+
+    data_root = Path(st.session_state.get("lib_root") or DEFAULT_ROOT)
+    projects = len(list_projects(data_root))
+    templates = len(list_templates(data_root))
+    backups = updates.data_backups(APP_HOME / "backups")
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Your files**")
-        data_root = Path(st.session_state.get("lib_root") or DEFAULT_ROOT)
         st.caption(f"Data: `{data_root}`  \nApp: `{APP_DIR}`")
         if st.button("Open data folder", help="Opens the folder in File Explorer."):
             open_in_explorer(data_root)
+    saved = [f"{projects} project{'' if projects == 1 else 's'}", f"{templates} template{'' if templates == 1 else 's'}"]
     with c2:
-        import platform
-        st.markdown("**Built with**")
-        st.caption(f"Python {platform.python_version()}  \nStreamlit {_lib_version('streamlit')}  \n"
-                   f"ReportLab {_lib_version('reportlab')}  \npypdf {_lib_version('pypdf')}")
-    for label, name in (("Changelog", "CHANGELOG.md"), ("README", "README.md")):
-        with st.expander(label):
-            txt = _doc_text(name)
-            if not txt:
-                st.caption(f"{name} wasn't found next to the app folder.")
-                continue
-            with st.container(height=420, border=False):
-                st.markdown(re.sub(r"\A\s*# [^\n]*\n", "", txt))  # the expander names the file
+        st.markdown("**Saved**")
+        st.caption("  \n".join(saved + [
+            f"Last backup before an update: {nice_date(date.fromtimestamp(backups[0].stat().st_mtime).isoformat())}"
+            if backups else "No backup before an update yet"]))
+
+    versions = [f"Python {platform.python_version()}", *(f"{n} {_lib_version(n.lower())}" for n in
+                ("Streamlit", "ReportLab", "pypdf")), f"{platform.system()} {platform.release()}"]
+    with st.container(horizontal=True, vertical_alignment="center", key="about_details"):
+        st.caption(" · ".join(versions), width="content")
+        if st.button("Copy details", key="copy_details", help="Copies the versions and folders, for a problem report"):
+            text = "\n".join([f"RFP Builder {ver}", f"Data: {data_root}", f"App: {APP_DIR}",
+                              "Saved: " + ", ".join(saved), *versions])
+            st.html(f"<script>navigator.clipboard.writeText({json.dumps(text).replace('<', chr(92) + 'u003c')})"
+                    "</script>", unsafe_allow_javascript=True)
+            st.toast("Copied these details.")
+    st.markdown("###### Help")
+    about_file("Readme", "README.md")
+
+
+def about_file(label: str, name: str) -> None:
+    with st.expander(label):
+        txt = _doc_text(name)
+        if not txt:
+            st.caption(f"{name} wasn't found next to the app folder.")
+            return
+        with st.container(height=420, border=False):
+            st.markdown(re.sub(r"\A\s*# [^\n]*\n", "", txt))  # the expander names the file
 
 
 @st.dialog("Settings", width=980, on_dismiss=close_settings)
@@ -2196,9 +2335,34 @@ def settings_dialog() -> None:
     if st.session_state.pop("settings_rerun_app", False):  # e.g. a template was opened to edit
         st.rerun(scope="app")
 
+
+def update_note(check: bool) -> None:
+    """"Update available" beside the version. With "Check when the app starts" on, it looks once in the background."""
+    ver = app_version()[0]
+    busy = check and updates.check_at_start(APP_HOME, ver)
+
+    @st.fragment(run_every=1 if busy else None)  # only this button waits for the answer
+    def note() -> None:
+        if updates.latest and updates.latest["newer"]:
+            if st.button("Update available", key="update_note", help="Shows what's new and lets you install it"):
+                open_settings("About")
+                st.rerun()
+        elif busy and not updates.check_at_start(APP_HOME, ver):
+            st.rerun()  # nothing newer: stop looking
+    note()
+
+
 # ------------------------------------------------------------------ sidebar
 
 apply_appearance()
+if "updated" in st.query_params:  # the page loaded again after an update
+    _wanted, _now = st.query_params.pop("updated"), app_version()[0]
+    if _wanted == _now:
+        st.session_state.toast = f"RFP Builder is updated to version {_now}."
+    else:
+        open_settings("About")
+        st.session_state.update_message = (f"The update couldn't be installed, so you still have version {_now}. "
+                                           "The black window says what happened.")
 if "reopen" in st.query_params:  # the project that was open before Appearance reloaded the page
     _reopen = Path(st.query_params.pop("reopen"))
     if (_reopen / model.PROJECT_FILE).exists() and not st.session_state.get("folder"):
@@ -2474,12 +2638,15 @@ with st.sidebar:
 .st-key-open_settings button p, .st-key-open_settings button span,
 .st-key-quit button p, .st-key-quit button span { font-size: .875rem !important; }
 .st-key-sb_footer button:hover { opacity: .9; }
+.st-key-sb_footer .st-key-update_note button { opacity: 1; padding: 0 .5rem; }
 </style>""", unsafe_allow_html=True)
     with st.container(key="sb_footer"):
         _ver, _built = app_version()
         if _ver:  # opens Settings on About
-            st.button(f"RFP Builder v{_ver}", type="tertiary", key="version_about",
-                      help="About this version", on_click=open_settings, args=("About",))
+            with st.container(horizontal=True, gap="small", vertical_alignment="center", key="sb_version"):
+                st.button(f"RFP Builder v{_ver}", type="tertiary", key="version_about", width="content",
+                          help="About this version", on_click=open_settings, args=("About",))
+                update_note(settings.get("check_updates") is True)
         st.button("Settings", icon=":material/settings:", key="open_settings", type="tertiary",
                   help="How the builder works, looks and saves", on_click=open_settings)
         st.button("Quit", icon=":material/power_settings_new:", key="quit", type="tertiary",

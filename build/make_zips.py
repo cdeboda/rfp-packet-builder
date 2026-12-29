@@ -1,11 +1,11 @@
 """Make the two release zips from this repo.
 
-    python build/make_zips.py [--python DIR] [--out DIR] [--with-readme] [--with-launcher]
+    python build/make_zips.py [--python DIR] [--out DIR] [--app-only]
 
 - "RFP Builder vX.Y.Z (full).zip": an "RFP Builder" folder with the launcher, README,
   CHANGELOG, app\\, python\\ and an empty data\\ folder.
-- "RFP Builder vX.Y.Z (app only).zip": app\\ and CHANGELOG.md at the top level (no root
-  folder), plus README.md and the launcher when --with-readme / --with-launcher.
+- "RFP Builder vX.Y.Z (app only).zip": app\\, CHANGELOG.md, README.md and the launcher at the top
+  level (no root folder). All of them each time, because "Install update" can skip versions.
 Skip the full zip with --app-only (when Python and libraries haven't changed).
 Both zips go through build/privacy_scan.py; a problem stops the build.
 """
@@ -35,8 +35,6 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--python", default=str(REPO / "python"), help="the built python folder")
     ap.add_argument("--out", default=str(REPO / "dist"))
-    ap.add_argument("--with-readme", action="store_true")
-    ap.add_argument("--with-launcher", action="store_true")
     ap.add_argument("--app-only", action="store_true", help="skip the full zip")
     args = ap.parse_args()
     version = (REPO / "app" / "VERSION.txt").read_text().splitlines()[0].strip()
@@ -48,11 +46,8 @@ def main() -> int:
     with zipfile.ZipFile(app_zip, "w") as z:
         for f, arc in app_files():
             write(z, f, arc)
-        write(z, REPO / "CHANGELOG.md", "CHANGELOG.md")
-        if args.with_readme:
-            write(z, REPO / "README.md", "README.md")
-        if args.with_launcher:
-            write(z, REPO / LAUNCHER, LAUNCHER)
+        for name in ("CHANGELOG.md", "README.md", LAUNCHER):
+            write(z, REPO / name, name)
     made.append(app_zip)
 
     if not args.app_only:

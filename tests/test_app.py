@@ -49,6 +49,43 @@ def test_version_link_opens_about(data_root):
     assert at.session_state["settings_section"] == "About"
 
 
+def test_about_offers_an_update_and_hands_it_over(data_root, monkeypatch, tmp_path):
+    import quit_app
+    import updates
+    steps = []
+    new = {"newest": "99.0.0", "newer": True, "date": "2027-01-02", "notes": "- **New:** Something", "versions": 1,
+           "page": "https://example.com/", "can_install": True}
+    monkeypatch.setattr(quit_app, "_exit", lambda: None)
+    monkeypatch.setattr(updates, "latest", None)
+    monkeypatch.setattr(updates, "check", lambda root, version: new)
+    monkeypatch.setattr(updates, "download", lambda root, version, wanted: steps.append(wanted) or tmp_path / "work")
+    monkeypatch.setattr(updates, "back_up", lambda root, version: steps.append("backup"))
+    monkeypatch.setattr(updates, "hand_over", lambda work: steps.append(work.name))
+    at = start_app(data_root)
+    assert "update_note" not in [b.key for b in at.button]
+    at.button(key="version_about").click().run()
+    at.button(key="check_updates").click().run()
+    assert not at.exception and any("99.0.0 is available" in m.value for m in at.markdown)
+    at.button(key="install_update").click().run()
+    assert not steps  # it asks first
+    at.button(key="install_yes").click().run()
+    assert not at.exception and steps == ["99.0.0", "backup", "work"]
+    assert at.session_state["installing"] == "99.0.0"
+
+
+def test_a_failed_check_says_why(data_root, monkeypatch):
+    import updates
+
+    def fail(root, version):
+        raise updates.UpdateError("Couldn't reach GitHub")
+    monkeypatch.setattr(updates, "latest", None)
+    monkeypatch.setattr(updates, "check", fail)
+    at = start_app(data_root)
+    at.button(key="version_about").click().run()
+    at.button(key="check_updates").click().run()
+    assert not at.exception and any("Couldn't reach GitHub" in c.value for c in at.caption)
+
+
 def test_links_open_the_place_they_name(data_root):
     at = start_app(data_root)
     at.session_state["main_tabs"] = "2 · Timeline"

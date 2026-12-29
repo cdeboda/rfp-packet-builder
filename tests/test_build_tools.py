@@ -31,13 +31,18 @@ def pretend(tmp_path, monkeypatch):
     tool.ZIPS.mkdir()
     with zipfile.ZipFile(tool.app_zip("1.0.1"), "w") as z:
         for n, c in NEW.items():
-            if n.startswith("app/") or n == "CHANGELOG.md":
-                z.writestr(n, c)
+            z.writestr(n, c)
     monkeypatch.setattr(tool, "commit_files", lambda commit: dict(NEW))
     monkeypatch.setattr(tool, "git", lambda *a: b"app/app.py\n")
     monkeypatch.setattr(tool, "running", lambda folder: False)
     monkeypatch.setattr(tool, "start_check", lambda files, folder: None)
     return folder
+
+
+def test_python_mark_is_current():
+    """app/PYTHON.txt tells the updater when an update also needs a new python folder."""
+    mark = tool.python_mark({n: (REPO / n).read_bytes() for n in tool.PYTHON_FILES})
+    assert (REPO / "app" / "PYTHON.txt").read_text().strip() == mark
 
 
 def run_install(folder):
