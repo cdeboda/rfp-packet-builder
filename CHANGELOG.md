@@ -2,7 +2,7 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.3.4 (2026-12-29)
 - **Changed:** The Back and Next buttons stay pinned to the bottom of the window, without the empty space below them.
 - **Changed:** After a build, the page scrolls to the result and its Open PDF button.
 - **Changed:** Rooms tab: the move and delete buttons of each photo and room sit side by side, with less empty space.
