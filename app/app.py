@@ -811,6 +811,22 @@ RESTORE_SCROLL_JS = """<script>
 </script>"""
 
 
+SHOW_RESULT_JS = """<script>
+  // STAMP (so that it runs again for each build)
+  // Scroll to the end of the Build tab, and stay there while the message and buttons fill in.
+  const doc = window.parent.document;
+  let tries = 0, mine = false;
+  for (const ev of ['wheel', 'mousedown', 'keydown', 'touchstart'])
+    doc.addEventListener(ev, () => { mine = true; }, {capture: true, once: true, passive: true});
+  (function go() {
+    const m = doc.querySelector('[data-testid="stMain"]');
+    if (mine || !m) return;
+    m.scrollTo({top: m.scrollHeight, behavior: 'instant'});
+    if (++tries < 12) setTimeout(go, 100);
+  })();
+</script>"""
+
+
 OUTER_BOX_JS = """<script>
   // Boxes that are not inside another box get a darker border (CSS class rfp-outer);
   // boxes inside boxes keep the light one.
@@ -1125,6 +1141,9 @@ STICKY_JS = """
   [class*="st-key-photocard_"] [data-testid="stHorizontalBlock"]:has(.stSlider) > [data-testid="stColumn"]:not(:nth-child(2)) {
     flex: 0 0 auto !important; width: auto !important; }
   [class*="st-key-photocard_"] .stSlider [data-baseweb="slider"] { padding-left: .4rem; padding-right: .4rem; }
+  /* a photo's and a room's move and delete buttons, side by side; a line above the room's */
+  [class*="st-key-phbtns_"] button { min-width: 2.25rem !important; }
+  [class*="st-key-roombtns_"] { border-top: 1px solid rgba(128, 128, 128, .25); padding-top: .9rem; margin-top: .25rem; }
   /* file rows: each button as wide as its icon; the name (and label) take the rest */
   [class*="st-key-frow_"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]) { gap: .35rem !important; }
   [class*="st-key-frow_"] [data-testid="stColumn"] {
@@ -1211,7 +1230,8 @@ STICKY_JS = """
       root.style.setProperty('--rfp-on-primary', lum > 128 ? '#FFFFFF' : '#0E1117');
       root.style.setProperty('--rfp-red', lum > 128 ? '#C62828' : '#FF8A80');
     }
-    const h = doc.querySelector('.st-key-projhead, .st-key-libhead');
+    let h = doc.querySelector('.st-key-projhead, .st-key-libhead');
+    h = h && (h.closest('[data-testid="stLayoutWrapper"]') || h);  // the pinned part, with the space below the title
     const t = doc.querySelector('.st-key-main_tabs [role="tablist"], .st-key-libtabs [role="tablist"]');
     root.style.setProperty('--projhead-h', (h ? h.offsetHeight : 0) + 'px');
     const sp = doc.querySelector('.pv-anchor') ? split() : null;
@@ -1309,6 +1329,9 @@ PANEL_CSS = """<style>
   div[data-testid="stExpander"]:not(:has(div[class*="st-key-rsthead_"])) div[class*="st-key-revflag_"],
   div[data-testid="stExpander"]:not(:has(div[class*="st-key-rsthead_"])) div[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-revflag_"]) {
     right: 12px; }
+  /* a long header wraps before it reaches the tick (and the restore button) */
+  div[data-testid="stExpander"]:has(div[class*="st-key-revflag_"]) > details > summary { padding-right: 6rem; }
+  div[data-testid="stExpander"]:has(div[class*="st-key-rsthead_"]) > details > summary { padding-right: 9.5rem; }
   div[class*="st-key-revflag_"] label p, div[class*="st-key-revinl_"] label p {
     font-size: .8rem; color: var(--rfp-red, #C62828); }
   div[class*="st-key-revinl_"] { align-items: flex-end; }
@@ -2966,7 +2989,7 @@ if tabs[1].open:  # only the open tab is drawn (faster)
                                                  label_visibility="collapsed")
                                     dash.markdown("–")
                                     with b:
-                                        date_box(data, m, "end", "End", wk + ".e", placeholder="End (TBD)",
+                                        date_box(data, m, "end", "End", wk + ".e", placeholder="End",
                                                  label_visibility="collapsed")
                                 else:
                                     date_box(data, m, "date", m["title"], wk + ".d",
@@ -3353,13 +3376,13 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                                               kwargs={"step": -1})
                                     a3.button("›", key=K(f"ph.{ph['id']}.nr"), on_click=nudge,
                                               kwargs={"step": 1})
-                                b1, b2, b3 = st.columns(3)
-                                b1.button("←", key=K(f"ph.{ph['id']}.up"), on_click=move,
-                                          args=(photos, pi, -1))
-                                b2.button("→", key=K(f"ph.{ph['id']}.dn"), on_click=move,
-                                          args=(photos, pi, 1))
-                                b3.button("✕", key=K(f"ph.{ph['id']}.rm"), on_click=photos.pop,
-                                          args=(pi,))
+                                with st.container(key=f"phbtns_{ph['id']}", horizontal=True, gap="small"):
+                                    st.button("←", key=K(f"ph.{ph['id']}.up"), on_click=move,
+                                              args=(photos, pi, -1))
+                                    st.button("→", key=K(f"ph.{ph['id']}.dn"), on_click=move,
+                                              args=(photos, pi, 1))
+                                    st.button("✕", key=K(f"ph.{ph['id']}.rm"), on_click=photos.pop,
+                                              args=(pi,))
                     unused = unused_photos(data)
                     if unused:
                         c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
@@ -3405,13 +3428,12 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                                                "caption": "", "note": "", "crop": "center", "pos": 50})
                         bump(f"photos.{rid}")
                         st.rerun()
-                    st.divider()
-                    c1, c2, c3, _ = st.columns([1, 1, 1, 6])
-                    c1.button("↑", key=K(f"r.{rid}.up"), on_click=move, args=(rooms, ri, -1),
-                              help="Move room up")
-                    c2.button("↓", key=K(f"r.{rid}.dn"), on_click=move, args=(rooms, ri, 1),
-                              help="Move room down")
-                    with delete_popover(c3, K(f"r.{rid}.rm"), "Delete this room"):
+                    btns = st.container(key=f"roombtns_{rid}", horizontal=True, gap="small")
+                    btns.button("↑", key=K(f"r.{rid}.up"), on_click=move, args=(rooms, ri, -1),
+                                help="Move room up")
+                    btns.button("↓", key=K(f"r.{rid}.dn"), on_click=move, args=(rooms, ri, 1),
+                                help="Move room down")
+                    with delete_popover(btns, K(f"r.{rid}.rm"), "Delete this room"):
                         st.write(f"Delete **{room.get('name') or 'this room'}** and its photo list? "
                                  "The photo files stay in the project folder.")
 
@@ -3484,8 +3506,10 @@ if tabs[5].open:  # only the open tab is drawn (faster)
                     st.info("Building is off while editing a template. Make a project from it "
                             "(+ beside Open a project) to build a packet.")
                 c1, c2 = st.columns(2)
+                clicked = False
                 if c1.button("📄 Build packet PDF", type="primary",
                              disabled=bool(result.problems) or EDITING_TPL):
+                    clicked = True
                     if save_project():
                         with st.spinner("Building..."):
                             try:
@@ -3503,6 +3527,7 @@ if tabs[5].open:  # only the open tab is drawn (faster)
                         st.rerun()  # lost_page() asks what to do
                 if c2.button("📝 Word copy", disabled=EDITING_TPL,
                              help="An editable .docx of the Timeline and Project Details pages."):
+                    clicked = True
                     out = folder / "output" / (Path(model.output_name(data)).stem + " - Timeline and Project Details.docx")
                     try:
                         if assemble.in_use(out):
@@ -3527,6 +3552,8 @@ if tabs[5].open:  # only the open tab is drawn (faster)
                         open_in_explorer(out)
                     if d2.button("Open output folder"):
                         open_in_explorer(out.parent)
+                if clicked:  # the message is at the end of the tab, maybe below the window
+                    st.iframe(SHOW_RESULT_JS.replace("STAMP", str(time.time())), height=1)
 
         with fc:
             nav(5)
