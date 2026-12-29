@@ -26,6 +26,7 @@ RULES = [
     ("e-mail address", re.compile(r"\b[\w.+-]+@(?!example\.)[\w-]+(\.[\w-]+)+\b")),
     ("phone number", re.compile(r"\(?\b\d{3}\)?[-. ]\d{3}[-.]\d{4}\b")),
 ]
+PROJECT = "cdeboda/rfp-packet-builder"  # this project's address on GitHub, which updates.py needs
 PRICE = re.compile(r"\$\s?\d[\d,]*(\.\d\d)?")
 
 
@@ -65,7 +66,7 @@ def scan(path: Path, words: list[str]) -> list[str]:
             continue
         if ext not in TEXT_EXT:
             continue
-        text = data.decode("utf-8", "ignore")
+        text = data.decode("utf-8", "ignore").replace(PROJECT, "")
         for w, rx in patterns:
             if rx.search(text) or rx.search(name):
                 bad.append(f"{name}: private word '{w}'")
