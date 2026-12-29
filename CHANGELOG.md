@@ -6,6 +6,7 @@ Newest first. Each line starts with **New:** (a new feature), **Changed:** or **
 - **Changed:** The Back and Next buttons stay pinned to the bottom of the window, without the empty space below them.
 - **Changed:** After a build, the page scrolls to the result and its Open PDF button.
 - **Changed:** Rooms tab: the move and delete buttons of each photo and room sit side by side, with less empty space.
+- **Changed:** Rooms tab: in narrow windows, the room fields are two to a row so their labels and values fit.
 - **Fixed:** Long section headers wrap instead of running into the Review tick.
 - **Fixed:** The tops of the tabs are no longer cut off while scrolling.
 - **Fixed:** Rooms tab: the delete button shows its whole icon when the preview is on.

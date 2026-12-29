@@ -1144,6 +1144,12 @@ STICKY_JS = """
   /* a photo's and a room's move and delete buttons, side by side; a line above the room's */
   [class*="st-key-phbtns_"] button { min-width: 2.25rem !important; }
   [class*="st-key-roombtns_"] { border-top: 1px solid rgba(128, 128, 128, .25); padding-top: .9rem; margin-top: .25rem; }
+  /* room fields: two to a row when the form is narrow */
+  [class*="st-key-roomrow_"] { container-type: inline-size; }
+  @container (max-width: 450px) {
+    [class*="st-key-roomrow_"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; }
+    [class*="st-key-roomrow_"] [data-testid="stColumn"] {
+      flex: 1 1 40% !important; width: auto !important; min-width: 0 !important; } }
   /* file rows: each button as wide as its icon; the name (and label) take the rest */
   [class*="st-key-frow_"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]) { gap: .35rem !important; }
   [class*="st-key-frow_"] [data-testid="stColumn"] {
@@ -3261,7 +3267,7 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                                  key=K(f"r.{rid}.exp")):
                     st.markdown("<span class='room-anchor'></span>", unsafe_allow_html=True)
                     review_flag(f"room:{rid}")  # by id, so renaming the room keeps its tick
-                    c1, c2, c3, c4 = st.columns([2, 2, 1, 2])
+                    c1, c2, c3, c4 = st.container(key=f"roomrow_a_{rid}").columns([2, 2, 1, 2])
                     with c1:
                         field(room, "name", "Room name", f"r.{rid}.name", placeholder="R101",
                               on_change=rename_room, args=(room, K(f"r.{rid}.name")))
@@ -3277,7 +3283,7 @@ if tabs[3].open:  # only the open tab is drawn (faster)
                     area = model.room_area(room.get("dimensions", ""))
                     if area:
                         st.caption(f"Area: {area:,} sq ft (worked out from the measurements)")
-                    c1, c2, c3, c4 = st.columns([2, 2, 1, 2])
+                    c1, c2, c3, c4 = st.container(key=f"roomrow_b_{rid}").columns([2, 2, 1, 2])
                     with c1:
                         choice_field(room, "ceiling_type", "Ceiling type", CEILING_TYPES,
                                      f"r.{rid}.ctype")
