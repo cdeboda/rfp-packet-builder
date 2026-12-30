@@ -2,7 +2,7 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.4.2 (2026-12-29)
 - **Changed:** Settings > About: "Install update" asks in a popup over Settings.
 
 ## v2.4.1 (2026-12-29)
