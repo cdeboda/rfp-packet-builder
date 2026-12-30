@@ -39,7 +39,7 @@ from install import LAUNCHER, PYTHON_FILES, Failed, need
 
 GROUPS = ("real", "app", "python")
 UPDATER = {"app/updates.py", "app/run.py", "app/winhttp.py", "app/quit_app.py", LAUNCHER,
-           "build/update_check.py"}
+           "app/open_browser.py", "build/update_check.py"}
 SCREENS = {"ABOUT_CSS", "about_updates", "confirm_update", "close_settings", "quit_if_asked"}  # in app.py
 CACHE = tool.HOME / "cache"
 PORTS = {"real": 8665, "app": 8666, "python": 8667}

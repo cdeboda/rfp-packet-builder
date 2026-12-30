@@ -162,7 +162,7 @@ def test_update_check_runs_only_what_changed():
     assert update_check.groups_for({"app/app.py"}, app, app.replace("other", "changed")) == []
     assert update_check.groups_for({"app/app.py"}, app, app.replace('"a"', '"b"')) == ["real", "app"]
     assert update_check.groups_for({"build/constraints.txt"}, app, app) == ["real", "app"]
-    for name in ("app/updates.py", "RFP Builder.bat"):
+    for name in ("app/updates.py", "app/run.py", "app/open_browser.py", "RFP Builder.bat"):
         assert update_check.groups_for({name}, app, app) == ["real", "app", "python"]
     # every part it looks for is still in app.py
     source = (REPO / "app" / "app.py").read_text("utf-8")
