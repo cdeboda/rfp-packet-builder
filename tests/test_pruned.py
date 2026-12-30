@@ -16,10 +16,14 @@ def test_prune_takes_only_what_is_listed(tmp_path):
     site = tmp_path / "Lib" / "site-packages"
     js = "streamlit/static/static/js/"
     keep = ["pyarrow/arrow.dll", "pyarrow/arrow_compute.dll", "pyarrow/lib.cp313-win_amd64.pyd", "PIL/_webp.pyd",
-            "PIL/_imaging.cp313-win_amd64.pyd", js + "index.abc.js", "numpy/__init__.py"]
+            "PIL/_imaging.cp313-win_amd64.pyd", js + "index.abc.js", "numpy/__init__.py",
+            "pyarrow/arrow_python.dll", "pyarrow/_compute.cp313-win_amd64.pyd", "lxml/etree.cp313-win_amd64.pyd"]
     drop = ["pyarrow/arrow_flight.dll", "pyarrow/arrow_s3.dll", "pyarrow/_flight.cp313-win_amd64.pyd",
             "pyarrow/arrow.lib", "pyarrow/include/arrow/api.h", "PIL/_avif.cp313-win_amd64.pyd",
-            js + "PlotlyChart.abc.js", js + "elk-X.abc.js", "altair/__init__.py"]
+            js + "PlotlyChart.abc.js", js + "elk-X.abc.js", "altair/__init__.py",
+            "pyarrow/parquet.dll", "pyarrow/_dataset_parquet.cp313-win_amd64.pyd", "pyarrow/arrow_acero.dll",
+            "lxml/objectify.cp313-win_amd64.pyd", "lxml/etree.pyx", "lxml/isoschematron/__init__.py",
+            "numpy/__init__.pyi"]
     for name in keep + drop:
         (site / name).parent.mkdir(parents=True, exist_ok=True)
         (site / name).write_text("x")
@@ -38,7 +42,9 @@ def test_app_runs_without_pruned_libraries(data_root, tmp_path):
                 if name.split('.')[0] in ('pydeck', 'altair') or name in (
                         'pyarrow._flight', 'pyarrow._s3fs', 'pyarrow._substrait', 'pyarrow._orc',
                         'pyarrow._gcsfs', 'pyarrow._azurefs', 'pyarrow._hdfs',
-                        'pyarrow._parquet_encryption', 'PIL._avif'):
+                        'pyarrow._parquet_encryption', 'PIL._avif', 'pyarrow._parquet',
+                        'pyarrow._dataset', 'pyarrow._acero', 'lxml.objectify',
+                        'lxml.isoschematron', 'pydoc_data'):
                     raise ImportError('left out of the full zip: ' + name)
         sys.meta_path.insert(0, _Block())
     """))

@@ -23,18 +23,23 @@ REPO = HERE.parent
 # full zip. Streamlit only imports pydeck/altair when drawing a map or
 # chart, which the builder never does. pip/ensurepip only install libraries.
 PRUNE = ("pydeck", "altair", "pip")
-# Parts of the libraries that stay (v2.3.0, 58 MB): network and exchange formats, the AVIF picture format,
-# Streamlit's chart and map drawing, and files only needed to compile other programs against them.
+# Parts of the libraries that stay (58 MB in v2.3.0, about 19 MB more in v2.4.3): network, exchange and data file
+# formats, the AVIF picture format, Streamlit's chart and map drawing, lxml's extra XML tools, type hints for code
+# editors, and files only needed to compile other programs against them.
 # tests/test_pruned.py runs the app with these blocked.
 PRUNE_FILES = (
     "pyarrow/arrow_flight.dll", "pyarrow/arrow_s3.dll", "pyarrow/arrow_substrait.dll",
     "pyarrow/_flight.*.pyd", "pyarrow/_s3fs.*.pyd", "pyarrow/_substrait.*.pyd", "pyarrow/_orc.*.pyd",
     "pyarrow/_gcsfs.*.pyd", "pyarrow/_azurefs.*.pyd", "pyarrow/_hdfs.*.pyd",
     "pyarrow/_parquet_encryption.*.pyd", "PIL/_avif.*.pyd",
+    "pyarrow/parquet.dll", "pyarrow/_parquet.*.pyd", "pyarrow/arrow_dataset.dll", "pyarrow/_dataset*.pyd",
+    "pyarrow/arrow_acero.dll", "pyarrow/_acero.*.pyd", "pyarrow/_pyarrow_cpp_tests.*.pyd",
+    "pyarrow/arrow_python_flight.dll", "pyarrow/arrow_python_parquet_encryption.dll",
+    "lxml/objectify.*", "**/*.pyi",
     *(f"streamlit/static/static/js/{n}*.js" for n in (
         "PlotlyChart.", "DeckGlJsonChart.", "EChartsChart.", "GraphVizChart.", "elk-", "embed.")),
 )
-PRUNE_SOURCE = (".lib", ".h", ".hpp", ".pyx", ".pxi", ".pxd", ".cc", ".fbs")  # in pyarrow
+PRUNE_SOURCE = (".lib", ".h", ".hpp", ".pyx", ".pxi", ".pxd", ".cc", ".fbs")  # in pyarrow and lxml
 
 
 def prune(out: Path) -> None:
@@ -52,10 +57,13 @@ def prune(out: Path) -> None:
     for pattern in PRUNE_FILES:
         for f in list(site.glob(pattern)):
             f.unlink()
-    for f in list((site / "pyarrow").rglob("*")):
-        if f.is_file() and f.suffix in PRUNE_SOURCE:
-            f.unlink()
-    for d in (out / "include", out / "libs", site / "pyarrow" / "include", site / "numpy" / "_core" / "include"):
+    for pkg in ("pyarrow", "lxml"):
+        for f in list((site / pkg).rglob("*")):
+            if f.is_file() and f.suffix in PRUNE_SOURCE:
+                f.unlink()
+    for d in (out / "include", out / "libs", site / "pyarrow" / "include", site / "numpy" / "_core" / "include",
+              site / "lxml" / "includes", site / "lxml" / "isoschematron",
+              out / "Lib" / "pydoc_data"):  # Python's own help texts
         shutil.rmtree(d, ignore_errors=True)
     shutil.rmtree(out / "Lib" / "ensurepip", ignore_errors=True)
     for exe in (out / "Scripts").glob("pip*") if (out / "Scripts").is_dir() else []:
