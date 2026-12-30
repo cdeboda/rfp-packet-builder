@@ -2077,14 +2077,17 @@ def quit_if_asked() -> None:
         return
     installing = st.session_state.get("installing")  # the version run.py installs once the app has stopped
     folder = str(st.session_state.get("folder") or "")
+    shades = THEME_COLORS.get(load_settings().get("theme_color"), THEME_COLORS["Navy"])
     st.iframe("""<script>
 const d = window.parent.document, newVersion = "NEW_VERSION";  // set while an update is installed
+const rgb = getComputedStyle(d.body).backgroundColor.match(/[0-9]+/g) || [255, 255, 255];
+const color = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] > 128 ? "BAR_LIGHT" : "BAR_DARK";
 const s = d.createElement("style");  // hide Streamlit's "Connection error" box once the server is gone
 s.textContent = '[data-testid="stDialog"],[role="dialog"]{display:none!important}'
   + '.rfp-bar{width:min(24rem,80%);height:.5rem;margin-top:.75rem;border-radius:.25rem;overflow:hidden;'
   + 'background:rgba(128,128,128,.25)}'
   + '.rfp-bar i{display:block;width:30%;height:100%;border-radius:.25rem;'
-  + 'background:var(--rfp-primary,#1F3864);'
+  + 'background:' + color + ';'
   + 'animation:rfp-move 1.6s ease-in-out infinite alternate}'
   + '@keyframes rfp-move{from{margin-left:0}to{margin-left:70%}}'
   + '@media (prefers-reduced-motion:reduce){.rfp-bar i{width:100%;'
@@ -2129,7 +2132,7 @@ c.textContent = newVersion ? `(async () => {  // wait until the app has stopped 
     "The app hasn't started again. The black window says what happened.";
 })()` : "setTimeout(() => window.close(), 50)";
 d.body.appendChild(c);
-</script>""".replace("NEW_VERSION", installing or "").replace(
+</script>""".replace("NEW_VERSION", installing or "").replace("BAR_LIGHT", shades[0]).replace("BAR_DARK", shades[1]).replace(
         "REOPEN", "&reopen=" + quote(folder, safe="") if folder else ""), height=1)
     quit_app.stop_soon()
     st.stop()
