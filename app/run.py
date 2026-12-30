@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent
@@ -29,6 +30,18 @@ def check() -> int:
     return 0
 
 
+def show_address(stopped: threading.Event) -> None:
+    """Say where the app is, once it answers. It looks like Streamlit's own message, which is turned off in
+    config.toml because a tip for programmers comes with it."""
+    while not stopped.wait(0.3):
+        if updates._answers():
+            os.system("")  # turns on colors in the black window
+            blue, bold, plain = "\033[34m", "\033[1m", "\033[0m"
+            print(f"\n  {blue}{bold}You can now view RFP Builder in your browser.{plain}\n\n"
+                  f"  {blue}URL: {plain}{bold}http://localhost:{updates.port()}{plain}\n", flush=True)
+            return
+
+
 def main() -> int:
     if "--check" in sys.argv:
         return check()
@@ -36,12 +49,14 @@ def main() -> int:
         return updates.finish(APP.parent)
     updates.clean()
     updates.clean_python(APP.parent)
-    print("If you close its page, open it again at http://localhost:8501", flush=True)  # Streamlit's own is off
     signal.signal(signal.SIGINT, lambda *_: None)  # Ctrl+C stops the app, and then this
     with tempfile.TemporaryDirectory(prefix="rfp-builder-run-") as folder:
         handoff = Path(folder) / "update.txt"
+        stopped = threading.Event()
+        threading.Thread(target=show_address, args=(stopped,), daemon=True).start()
         code = subprocess.run([sys.executable, "-m", "streamlit", "run", "app.py"], cwd=APP,
                               env={**os.environ, updates.HANDOFF: str(handoff)}).returncode
+        stopped.set()
         work = Path(handoff.read_text("utf-8")) if handoff.exists() else None
     return updates.install(APP.parent, work) if work else code
 
