@@ -2253,12 +2253,13 @@ def confirm_update(ver: str, newest: str) -> None:
     st.markdown(f"The app downloads it from GitHub, backs up your data and starts "
                 f"again. Your data stays as it is. If the new version doesn't start, {ver} is put back. "
                 "Finish anything open in other windows first.")
-    with st.container(horizontal=True, horizontal_alignment="right"):
+    slot = st.empty()  # the progress takes the buttons' place: Streamlit can't act on a click while this works
+    with slot.container(horizontal=True, horizontal_alignment="right"):
         st.button("Cancel", key="install_no", on_click=lambda: ss.pop("confirm_update", None))
         go = st.button("Install", type="primary", key="install_yes")
     if not go:
         return
-    work, bar, last = None, st.progress(0.0, "Asking GitHub"), {"kind": "", "time": 0.0}
+    work, bar, last = None, slot.progress(0.0, "Asking GitHub"), {"kind": "", "time": 0.0}
 
     def told(text: str, share: float) -> None:
         now, kind = time.monotonic(), text.split(":")[0]
@@ -2270,7 +2271,7 @@ def confirm_update(ver: str, newest: str) -> None:
         work = updates.download(APP_HOME, ver, newest, told)
         told("Backing up your data", 1)
         updates.back_up(APP_HOME, newest)
-        told("Closing the app to install it", 1)  # Cancel still counts until here
+        told("Closing the app to install it", 1)
         updates.hand_over(work)
     except (updates.UpdateError, OSError) as e:
         if work:
@@ -2279,7 +2280,7 @@ def confirm_update(ver: str, newest: str) -> None:
         ss.update_message = str(e) if isinstance(e, updates.UpdateError) else (
             f"Your data couldn't be backed up ({e}), so nothing was installed.")
         st.rerun(scope="fragment")
-    except BaseException:  # Cancel, or the page was closed
+    except BaseException:  # Settings or the page was closed meanwhile
         if work:
             shutil.rmtree(work, ignore_errors=True)
         raise

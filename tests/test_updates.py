@@ -171,7 +171,7 @@ def test_progress_is_told(root, github, monkeypatch, capsys):
             raise KeyboardInterrupt
     with pytest.raises(KeyboardInterrupt):
         updates.download(root, "1.0.0", "1.1.0", cancel)
-    assert list((root.parent / "temp").iterdir()) == [work]  # what the canceled one unpacked is gone
+    assert list((root.parent / "temp").iterdir()) == [work]  # what the stopped one unpacked is gone
 
     monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
     updates._put(work / "new", root, text="Copying")
