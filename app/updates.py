@@ -43,6 +43,7 @@ import winhttp
 PROJECT = "cdeboda/rfp-packet-builder"
 RECENT = f"https://api.github.com/repos/{PROJECT}/releases"
 # The links are made here, so an answer from GitHub can't send anyone to another website.
+HOME = f"https://github.com/{PROJECT}"
 PAGE = "https://github.com/%s/releases/tag/v%s"
 DOWNLOAD = "https://github.com/%s/releases/download/v%s/%s"
 MAX_ANSWER, MAX_ZIP, MAX_FILES = 5_000_000, 300_000_000, 1_000_000_000

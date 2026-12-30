@@ -2203,7 +2203,8 @@ def about_updates(ver: str, built: str) -> None:
     ss = st.session_state
     with st.container(border=True):
         c1, c2 = st.columns([3, 1.3], vertical_alignment="center")
-        c1.markdown(f"**RFP Builder {ver}**" + (f"  \n:small[:gray[Built {nice_date(built)}]]" if built else ""))
+        when = f":gray[Built {nice_date(built)} ·] " if built else ""
+        c1.markdown(f"**RFP Builder {ver}**  \n:small[{when}[View on GitHub]({updates.HOME})]")
         if c2.button("Check for updates", key="check_updates", width="stretch"):
             ss.pop("confirm_update", None)
             ss.update_message = ""
