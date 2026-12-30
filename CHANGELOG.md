@@ -2,7 +2,7 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.4.0 (2026-12-29)
 - **New:** Settings > About: "Check for updates" shows what's new in every version since yours, and "Install update" downloads it, backs up your data, installs it and starts the app again. If the new version doesn't start, the old one is put back.
 - **New:** "Check when the app starts" (off until you tick it) shows "Update available" beside the version when there's a newer one.
 - **New:** An update that is cut off, for example by a power loss, is undone at the next start.
