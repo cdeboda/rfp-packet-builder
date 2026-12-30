@@ -78,11 +78,11 @@ def github(monkeypatch):
         for kind, raw in zips.items():
             name = updates.zip_name(version, kind)
             pages[updates.DOWNLOAD % (updates.PROJECT, version, name)] = raw
-            assets.append({"name": name, "digest": "sha256:" + hashlib.sha256(raw).hexdigest()})
+            assets.append({"name": name, "size": len(raw), "digest": "sha256:" + hashlib.sha256(raw).hexdigest()})
         releases.append({"tag_name": "v" + version, "assets": assets, "published_at": "2027-01-02T03:04:05Z",
                          "body": f"- **New:** in {version}\n\nFor GitHub only", **more})
 
-    def fetch(url, headers, limit, seconds):
+    def fetch(url, headers, limit, seconds, told=lambda size: None):
         assert "1.0.0" not in str(headers)  # the version in use isn't sent
         if url == updates.RECENT:
             return json.dumps(releases).encode()
@@ -145,6 +145,40 @@ def test_a_newer_python_comes_from_the_full_zip(root, github):
     github("1.0.5", {"full": zipped({**files("1.0.5", python="3.13.2 bbb"), "python/python.exe": "new"}, updates.TOP)})
     got = read(updates.download(root, "1.0.0", "1.1.0") / "new")
     assert got == {**new, "python/python.exe": "new"}
+
+
+def test_progress_is_told(root, github, monkeypatch, capsys):
+    new = files("1.1.0", python="3.13.2 bbb")
+    full = zipped({**new, "python/python.exe": "3" * 2_000_000}, updates.TOP)
+    github("1.1.0", {"app.only": zipped(new), "full": full})
+    plain = updates.winhttp.fetch
+
+    def fetch(url, headers, limit, seconds, told=lambda size: None):
+        raw = plain(url, headers, limit, seconds)
+        told(len(raw) // 2)
+        told(len(raw))
+        return raw
+    monkeypatch.setattr(updates.winhttp, "fetch", fetch)
+    said = []
+    work = updates.download(root, "1.0.0", "1.1.0", lambda *a: said.append(a))
+    assert [t for t, _ in said if "with a newer" in t] == [
+        f"Downloading version 1.1.0 with a newer Python: {n} of 2 MB ({p}%)" for n, p in ((0, 0), (1, 49), (2, 100))]
+    assert said[0][1] == 0 and "Downloading version 1.1.0: 0 of" in said[0][0]
+    assert said[-1] == ("Preparing the update: 100%", 1) and all(0 <= share <= 1 for _, share in said)
+
+    def cancel(text, share):
+        if text.startswith("Preparing"):
+            raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        updates.download(root, "1.0.0", "1.1.0", cancel)
+    assert list((root.parent / "temp").iterdir()) == [work]  # what the canceled one unpacked is gone
+
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+    updates._put(work / "new", root, text="Copying")
+    out = capsys.readouterr().out
+    assert out.startswith("Copying\n\r  [") and out.endswith("] 100%\n") and out.count("100%") == 1
+    monkeypatch.setattr("sys.stdout", None)  # a window that can't be written to doesn't stop an update
+    updates._put(work / "new", root, text="Copying")
 
 
 def test_changed_downloads_are_refused(root, github):

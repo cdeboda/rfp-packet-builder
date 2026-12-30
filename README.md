@@ -108,7 +108,7 @@ Each room page has the same header as the rest of the packet and a measurements 
 
 To see if there's a newer version, choose **Check for updates** in ⚙️ Settings > About. It shows what's new in every version since yours. This needs internet, and it sends nothing about your projects. The app asks GitHub only when you choose it, unless you tick **Check when the app starts** there. It then shows **Update available** beside the version at the bottom of the sidebar when there is one. It never installs anything by itself.
 
-**Install update** then downloads the new version, checks that it arrived intact, backs up your data, replaces the program files and starts the app again. Your data stays as it is. If the new version doesn't start, the old one is put back. Keep the black window open meanwhile. The last 5 backups made before updates are kept.
+**Install update** then downloads the new version, checks that it arrived intact, backs up your data, replaces the program files and starts the app again. Your data stays as it is. If the new version doesn't start, the old one is put back. A bar shows the progress of the download, and then the black window shows each step, so keep it open meanwhile. The last 5 backups made before updates are kept.
 
 Now and then a version also needs a newer Python. The download is then much larger, and a new black window opens to finish the update while the old one closes. If it fails, both the old app and the old Python are put back.
 

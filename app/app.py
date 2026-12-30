@@ -2092,7 +2092,7 @@ o.innerHTML = "<h2 style='margin:0'>RFP Builder has stopped</h2>"
   + "To start again, open RFP Builder.bat.</p>";
 if (newVersion) o.innerHTML = "<h2 style='margin:0'>Installing version " + newVersion + "</h2>"
   + "<p id='rfp-updating' style='margin:0;opacity:.75;max-width:34rem'>This takes a moment. Keep the black window "
-  + "open. If this version has a newer Python, a new black window takes over.</p>";
+  + "open: it shows the progress. If this version has a newer Python, a new black window takes over.</p>";
 d.body.appendChild(o);
 // The page has to close itself: browsers ignore a close that comes from this embedded frame. If the
 // browser still refuses (a tab that was used for something else first), the message above stays.
@@ -2239,12 +2239,19 @@ def confirm_update(ver: str, newest: str) -> None:
         go = st.button("Install", type="primary", key="install_yes")
     if not go:
         return
-    work = None
+    work, bar, last = None, st.progress(0.0, "Asking GitHub"), {"kind": "", "time": 0.0}
+
+    def told(text: str, share: float) -> None:
+        now, kind = time.monotonic(), text.split(":")[0]
+        if kind != last["kind"] or share >= 1 or now - last["time"] > 0.15:  # a few times a second is enough
+            last.update(kind=kind, time=now)
+            bar.progress(share, text)
+
     try:
-        with st.spinner(f"Downloading version {newest}"):
-            work = updates.download(APP_HOME, ver, newest)
-        with st.spinner("Backing up your data"):
-            updates.back_up(APP_HOME, newest)
+        work = updates.download(APP_HOME, ver, newest, told)
+        told("Backing up your data", 1)
+        updates.back_up(APP_HOME, newest)
+        told("Closing the app to install it", 1)  # Cancel still counts until here
         updates.hand_over(work)
     except (updates.UpdateError, OSError) as e:
         if work:
@@ -2253,6 +2260,10 @@ def confirm_update(ver: str, newest: str) -> None:
         ss.update_message = str(e) if isinstance(e, updates.UpdateError) else (
             f"Your data couldn't be backed up ({e}), so nothing was installed.")
         st.rerun(scope="fragment")
+    except BaseException:  # Cancel, or the page was closed
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
+        raise
     ss.update(installing=newest, quitting=True, settings_open=False)
     st.rerun()
 

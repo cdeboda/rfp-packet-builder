@@ -58,7 +58,7 @@ def test_about_offers_an_update_and_hands_it_over(data_root, monkeypatch, tmp_pa
     monkeypatch.setattr(quit_app, "stop_soon", lambda: steps.append("stop"))
     monkeypatch.setattr(updates, "latest", None)
     monkeypatch.setattr(updates, "check", lambda root, version: new)
-    monkeypatch.setattr(updates, "download", lambda root, version, wanted: steps.append(wanted) or tmp_path / "work")
+    monkeypatch.setattr(updates, "download", lambda root, version, wanted, told: steps.append(wanted) or tmp_path / "work")
     monkeypatch.setattr(updates, "back_up", lambda root, version: steps.append("backup"))
     monkeypatch.setattr(updates, "hand_over", lambda work: steps.append(work.name))
     at = start_app(data_root)

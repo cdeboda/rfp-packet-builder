@@ -46,20 +46,29 @@ def _need(result):
     raise OSError("Windows network error %d" % code)
 
 
-def fetch(url, headers, limit, seconds=60):
-    """The body of a web page, read by Python, or by Windows when Python can't confirm the certificate."""
+def fetch(url, headers, limit, seconds=60, told=lambda size: None):
+    """The body of a web page, read by Python, or by Windows when Python can't confirm the certificate.
+
+    told(bytes so far) is called as it arrives."""
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=seconds) as reply:
-            return reply.read(limit)
+            body = bytearray()
+            while len(body) < limit:
+                block = reply.read(min(262144, limit - len(body)))
+                if not block:
+                    break
+                body += block
+                told(len(body))
+            return bytes(body)
     except urllib.error.URLError as error:
         if not (isinstance(error.reason, ssl.SSLCertVerificationError) and os.name == "nt"):
             raise
     # Python only knows the certificates already on this computer. Windows also gets missing ones
     # from Microsoft, as it does for a browser, and still refuses a website it can't trust.
-    return get(url, headers, limit, seconds)
+    return get(url, headers, limit, seconds, told)
 
 
-def get(url, headers, limit, seconds=60):
+def get(url, headers, limit, seconds=60, told=lambda size: None):
     """The body of a web page, at most limit bytes."""
     parts, lib, handles = urlsplit(url), _library(), []
 
@@ -88,6 +97,7 @@ def get(url, headers, limit, seconds=60):
             if not count.value:
                 break
             body += block.raw[:count.value]
+            told(len(body))
         return bytes(body[:limit])
     finally:
         for handle in reversed(handles):

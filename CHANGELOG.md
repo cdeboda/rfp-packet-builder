@@ -2,6 +2,9 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- **Changed:** Installing an update shows a progress bar for the download, and the black window shows each step, with a bar for copying the files. You see it from the next update on, as the version you have does the work.
+
 ## v2.4.3 (2026-12-29)
 - **Changed:** The app takes about 19 MB less space: more parts of libraries that the builder never uses are left out. This update also replaces the python folder, so the download is larger and takes longer than usual.
 
