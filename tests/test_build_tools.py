@@ -154,3 +154,16 @@ def test_a_missing_word_list_fails(tmp_path):
 def test_scan_finds_words_in_file_names(tmp_path):
     (tmp_path / "Example College.md").write_text("")
     assert privacy_scan.scan(tmp_path, ["Example College"])
+
+
+def test_update_check_runs_only_what_changed():
+    import update_check
+    app = 'ABOUT_CSS = "a"\ndef confirm_update():\n    return 1\ndef other():\n    return 1\n'
+    assert update_check.groups_for({"app/app.py"}, app, app.replace("other", "changed")) == ["real"]
+    assert update_check.groups_for({"app/app.py"}, app, app.replace('"a"', '"b"')) == ["real", "app"]
+    assert update_check.groups_for({"build/constraints.txt"}, app, app) == ["real", "app"]
+    for name in ("app/updates.py", "RFP Builder.bat"):
+        assert update_check.groups_for({name}, app, app) == ["real", "app", "python"]
+    # every part it looks for is still in app.py
+    source = (REPO / "app" / "app.py").read_text("utf-8")
+    assert set(update_check._parts(source)) == update_check.SCREENS
