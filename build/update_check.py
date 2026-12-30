@@ -99,12 +99,26 @@ def python_zip(mark: str, folder: Path | None, full: Path | None) -> Path:
     return path
 
 
-def same_python(folder: Path, archive: Path) -> bool:
-    """Whether python\\ holds exactly the files in the zip."""
+NEWER = "python/Lib/site-packages/streamlit-999.dist-info/"  # in the made-up newer Python
+
+
+def newer_library(name: str) -> str:
+    """The made-up newer Python has a "newer" Streamlit: the same files, but its details are in another folder."""
+    return re.sub(r"^python/Lib/site-packages/streamlit-[\d.]+\.dist-info/", NEWER, name)
+
+
+def empty_folders(folder: Path) -> bool:
+    return any(not folders and not files for _, folders, files in os.walk(folder))
+
+
+def same_python(folder: Path, archive: Path, name=lambda n: n) -> bool:
+    """Whether python\\ holds exactly the files in the zip, and no empty folders."""
     with zipfile.ZipFile(archive) as z:
-        wanted = {i.filename: i.CRC for i in z.infolist() if i.filename.startswith("python/")}
+        wanted = {name(i.filename): i.CRC for i in z.infolist() if i.filename.startswith("python/")}
     found = {p.relative_to(folder).as_posix(): zlib.crc32(p.read_bytes())
              for p in (folder / "python").rglob("*") if p.is_file()}
+    if empty_folders(folder / "python"):
+        return False
     # A Python that ran without -B may add caches of its own.
     return {n: c for n, c in found.items() if n in wanted or "/__pycache__/" not in n} == wanted
 
@@ -147,7 +161,7 @@ class Install:
                    "CHANGELOG.md": f"# x\n\n## v{v} (2027-01-01)\n- **New:** thing {v}\n".encode(),
                    **{n.replace("__", "/").replace("_dot_", "."): c for n, c in changes.items()}}
 
-    def publish(self, version: str, files: dict[str, bytes], full: bool = False, extra: bool = False) -> None:
+    def publish(self, version: str, files: dict[str, bytes], full: bool = False, newer: bool = False) -> None:
         zips = [self.github / f"RFP.Builder.v{version}.app.only.zip"]
         with zipfile.ZipFile(zips[0], "w", zipfile.ZIP_DEFLATED) as z:
             for n, c in files.items():
@@ -159,9 +173,7 @@ class Install:
                 for n, c in files.items():
                     z.writestr("RFP Builder/" + n, c)
                 for i in source.infolist():
-                    z.writestr("RFP Builder/" + i.filename, source.read(i))
-                if extra:
-                    z.writestr("RFP Builder/python/NEW.txt", "new python")
+                    z.writestr("RFP Builder/" + (newer_library(i.filename) if newer else i.filename), source.read(i))
         assets = []
         for p in zips:
             with open(p, "rb") as f:
@@ -218,6 +230,17 @@ class Install:
                 return
             time.sleep(0.3)
         raise Failed(f"The app never {'started' if running else 'stopped'}")
+
+    def window(self) -> list[str]:
+        """The last lines in the window the app runs in now."""
+        script = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*streamlit run app.py*' -and "
+                  "$_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:PRETEND) } | "
+                  "Select-Object -First 1 -Expand ProcessId")
+        pid = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True,
+                             env={**os.environ, "PRETEND": str(self.base) + os.sep}).stdout.strip()
+        file = self.base / "window.txt"
+        subprocess.run([sys.executable, __file__, "--read-window", pid, str(file)], check=True)
+        return file.read_text("utf-8").splitlines()
 
     def stop(self) -> None:
         """Stop only what was started from this pretend install."""
@@ -328,7 +351,15 @@ class Page:
             self.p.wait_for_timeout(2500)
             self.shot("installing")
 
-    def quit(self) -> None:
+    def quit(self, version: str, expected: str = "ConnectionResetError") -> None:
+        """Before it quits: a page opened now works too, and the app reported no errors in its window. The page that
+        was open during an update can look fine when a new one doesn't."""
+        self.open()
+        self.shows(version, 60)
+        self.p.wait_for_timeout(1000)
+        found = [x for x in self.i.window() if re.search(r"\w(Error|Exception)\b|Traceback|Exception in", x)
+                 and not re.search(expected, x)]  # by default only what a page that closed can cause
+        self.i.check(not found, "no errors in the black window" + "".join(f"\n          {x}" for x in found[:3]))
         self.button("quit").click()
         self.i.wait(False, 30)
 
@@ -347,7 +378,7 @@ def group_real(i: Install, page: Page, a) -> None:
     i.check(i.exactly(i.new), f"{was} updates to exactly {i.version}, data unchanged")
     if newer:  # otherwise the updater leaves the folder alone
         i.check(same_python(i.root, i.python), "the python folder is the new one, exactly")
-    page.quit()
+    page.quit(i.version)
 
 
 def group_app(i: Install, page: Page, a) -> None:
@@ -390,8 +421,7 @@ def group_app(i: Install, page: Page, a) -> None:
     said, _ = watch.report()
     i.check("Putting the old files back" in said, "the black window shows the undo")
     i.check(i.exactly(files1), "a broken version is undone, data unchanged")
-    page.open()
-    page.quit()
+    page.quit(v1, "ConnectionResetError|SyntaxError: invalid syntax")  # the broken version's own
     time.sleep(2)
 
     # As after a power loss halfway through copying: the launcher puts the old files back.
@@ -401,17 +431,19 @@ def group_app(i: Install, page: Page, a) -> None:
     (work / "busy").write_bytes(b"")
     (i.root / "app" / "app.py").write_bytes(b"half")
     (i.root / "app" / "packet" / "model.py").unlink()
+    (i.root / "python/Lib/site-packages/streamlit-0.dist-info").mkdir()  # as updates before v2.4.6 left them
     i.launch()
     page.open()
     page.shows(v1, 60)
     i.check(i.exactly(files1) and not unfinished.exists(), "a cut-off update is undone at the next start")
-    page.quit()
+    i.check(not empty_folders(i.root / "python"), "an empty library folder is cleared at the next start")
+    page.quit(v1)
 
 
 def group_python(i: Install, page: Page, a) -> None:
     i.set_up(i.new)
     v3, files3 = i.later(3, app__PYTHON_dot_txt=b"9.9.9 abc\n")
-    i.publish(v3, files3, full=True, extra=True)
+    i.publish(v3, files3, full=True, newer=True)
     i.launch()
     page.open()
     page.shows(i.version, 60)
@@ -420,15 +452,13 @@ def group_python(i: Install, page: Page, a) -> None:
     page.shows(v3, 300)
     said, bars = watch.report()
     i.check(all(f"Step {k} of 4" in said for k in (1, 2, 4)) and bars > 10, "both black windows show steps and bars")
-    marker = i.root / "python" / "NEW.txt"
-    i.check(marker.exists(), "a newer Python is installed")
-    marker.unlink(missing_ok=True)
-    i.check(i.exactly(files3) and same_python(i.root, i.python), "app and python are exact, data unchanged")
+    i.check((i.root / NEWER).is_dir(), "a newer Python is installed")
+    i.check(i.exactly(files3) and same_python(i.root, i.python, newer_library), "app and python are exact, data unchanged")
     unfinished, end = i.root / "update-unfinished.txt", time.time() + 15
     while unfinished.exists() and time.time() < end:
         time.sleep(0.1)
     i.check(not unfinished.exists(), "the update is marked as finished")
-    page.quit()
+    page.quit(v3)
 
 
 def run_group(a) -> int:

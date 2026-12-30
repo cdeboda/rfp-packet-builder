@@ -21,7 +21,10 @@ import updates  # noqa: E402
 def check() -> int:
     for path in APP.rglob("*.py"):
         compile(path.read_bytes(), str(path), "exec")
-    import streamlit  # noqa: F401
+    updates.clean_python(APP.parent)
+    import streamlit
+    if not streamlit.__version__:  # it can't show a page without one
+        return 1
     from packet import assemble, docx_export, library, model, pages, preview, safety  # noqa: F401
     return 0
 
@@ -32,6 +35,7 @@ def main() -> int:
     if "--finish-update" in sys.argv:
         return updates.finish(APP.parent)
     updates.clean()
+    updates.clean_python(APP.parent)
     print("If you close its page, open it again at http://localhost:8501", flush=True)  # Streamlit's own is off
     signal.signal(signal.SIGINT, lambda *_: None)  # Ctrl+C stops the app, and then this
     with tempfile.TemporaryDirectory(prefix="rfp-builder-run-") as folder:

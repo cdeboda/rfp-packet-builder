@@ -4,6 +4,7 @@ import io
 import json
 import signal
 import socket
+import stat
 import urllib.error
 import zipfile
 from pathlib import Path
@@ -145,6 +146,23 @@ def test_a_newer_python_comes_from_the_full_zip(root, github):
     github("1.0.5", {"full": zipped({**files("1.0.5", python="3.13.2 bbb"), "python/python.exe": "new"}, updates.TOP)})
     got = read(updates.download(root, "1.0.0", "1.1.0") / "new")
     assert got == {**new, "python/python.exe": "new"}
+
+
+def test_no_empty_folders_are_left(root, github):
+    """Python takes an empty library-version.dist-info folder for the library."""
+    lib = "python/Lib/site-packages/"
+    write(root, {lib + "a-1.dist-info/METADATA": "1", lib + "a-1.dist-info/licenses/x": "x", lib + "b/__init__.py": ""})
+    work = root.parent / "work"
+    write(work / "new", {**files("1.1.0"), lib + "a-2.dist-info/METADATA": "2"})
+    updates._put(work / "new", root)
+    assert not [p for ours in updates.OURS for p in (root / ours).rglob("*") if p.is_dir() and not any(p.iterdir())]
+
+    site = root / lib  # left by an earlier version's update
+    (site / "a-1.dist-info" / "licenses").mkdir(parents=True)
+    (site / "a-1.dist-info").chmod(stat.S_IREAD)
+    write(root, {lib + "c-1.dist-info/keep": "not empty"})
+    updates.clean_python(root)
+    assert sorted(p.name for p in site.iterdir()) == ["a-2.dist-info", "c-1.dist-info"]
 
 
 def test_progress_is_told(root, github, monkeypatch, capsys):

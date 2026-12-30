@@ -413,6 +413,25 @@ def _copy(source: Path, target: Path) -> None:
     _patiently(lambda t: shutil.copyfile(source, t), target)
 
 
+def _drop_empty(folder: Path) -> None:
+    """Delete the empty folders in here, and this one if that leaves it empty."""
+    for path, _, _ in os.walk(folder, topdown=False):
+        try:
+            if not os.listdir(path):
+                os.chmod(path, stat.S_IREAD | stat.S_IWRITE)  # OneDrive marks folders read-only
+                os.rmdir(path)
+        except OSError:
+            pass  # clean_python() tries the ones that matter again at the next start
+
+
+def clean_python(root: Path) -> None:
+    """Delete what updates before v2.4.6 left of replaced libraries: empty name-version.dist-info folders. Python
+    can take one for the library itself, which then has no version, and Streamlit fails without one."""
+    for info in (root / "python" / "Lib" / "site-packages").glob("*.dist-info"):
+        if not (info / "METADATA").exists():
+            _drop_empty(info)
+
+
 def _put(source: Path, root: Path, remove=(), text: str = "") -> None:
     """Copy the files in, and make the folders of ours that they're in exactly like them. The text is shown with
     a bar."""
@@ -426,6 +445,8 @@ def _put(source: Path, root: Path, remove=(), text: str = "") -> None:
         one()
     for name in (now.keys() - new.keys()) | {n for n in remove if (root / n).is_file()}:
         _patiently(os.remove, root / name)
+    for ours in {n.split("/")[0] for n in new} & set(OURS):
+        _drop_empty(root / ours)
     if _installed(root, new, one) != new:
         raise OSError("the files in the folder don't match the update")
 
