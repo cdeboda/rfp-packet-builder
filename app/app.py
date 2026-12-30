@@ -1199,9 +1199,9 @@ STICKY_JS = """
   }
   [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
     background: var(--rfp-primary, #1F3864); border-color: var(--rfp-primary, #1F3864) !important;
-    color: var(--rfp-on-primary, #fff) !important;
+    color: #fff !important;
   }
-  [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { color: var(--rfp-on-primary, #fff) !important; }
+  [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { color: #fff !important; }
   [data-testid="stTabs"] [data-baseweb="tab-highlight"] { display: none !important; }
   [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { font-weight: 700; }
   /* the six project tabs shrink a little, then wrap, rather than being cut off when the form is narrow */
@@ -1234,9 +1234,8 @@ STICKY_JS = """
       // open tab fill = the theme's primary color (as config.toml), like a selected button
       const cs = getComputedStyle(root);  // Settings > Appearance sets these two
       const pl = cs.getPropertyValue('--rfp-pri-light').trim() || '#1F3864';
-      const pd = cs.getPropertyValue('--rfp-pri-dark').trim() || '#8FB3E8';
+      const pd = cs.getPropertyValue('--rfp-pri-dark').trim() || '#4A74B8';
       root.style.setProperty('--rfp-primary', lum > 128 ? pl : pd);
-      root.style.setProperty('--rfp-on-primary', lum > 128 ? '#FFFFFF' : '#0E1117');
       root.style.setProperty('--rfp-red', lum > 128 ? '#C62828' : '#FF8A80');
     }
     let h = doc.querySelector('.st-key-projhead, .st-key-libhead');
@@ -1960,15 +1959,15 @@ SETTINGS_CSS += "<style>" + "".join(
 
 # ---- Settings > Appearance: the app's own look on this PC (the packet's accent is under Packet)
 FONT_SIZES = {"Small": 14, "Default": 16, "Large": 18, "Extra large": 20}
-# (light mode shade, dark mode shade); Default is the builder's own navy
+# (light mode shade, dark mode shade). White button text has a contrast of 4.5 or more on each.
 THEME_COLORS = {
-    "Default": ("#1F3864", "#8FB3E8"),
-    "Blue": ("#1f6feb", "#4c8dff"),
-    "Teal": ("#0e7c86", "#2bb3bf"),
-    "Green": ("#1a7f37", "#3fb950"),
-    "Purple": ("#7c4dcc", "#a07cf0"),
-    "Orange": ("#c2560c", "#f0883e"),
-    "Gray": ("#57606a", "#9aa4ae"),
+    "Navy": ("#1F3864", "#4A74B8"),
+    "Blue": ("#1f6feb", "#3571dc"),
+    "Teal": ("#0e7c86", "#14808a"),
+    "Green": ("#1a7f37", "#23863d"),
+    "Purple": ("#7c4dcc", "#8457d9"),
+    "Orange": ("#c2560c", "#c2560c"),
+    "Gray": ("#57606a", "#6b7580"),
 }
 THEMES = {"Use system default": "system", "Light": "light", "Dark": "dark"}
 
@@ -1983,7 +1982,7 @@ def apply_appearance() -> None:
         st.session_state.update(settings_open=True, settings_section="Appearance")
     sett = load_settings()
     want = sett.get("theme") or "system"
-    shades = THEME_COLORS.get(sett.get("theme_color") or "Default", THEME_COLORS["Default"])
+    shades = THEME_COLORS.get(sett.get("theme_color"), THEME_COLORS["Navy"])  # "Default" before v2.4.1
     size = FONT_SIZES.get(sett.get("font_size") or "Default", 16)
     changed = False
     if want in ("light", "dark"):
@@ -2046,7 +2045,7 @@ def settings_appearance() -> None:
                  help="Use system default follows your computer's light or dark setting.")
         if "cfg_theme_color" not in st.session_state:
             st.session_state.cfg_theme_color = (sett.get("theme_color") if sett.get("theme_color")
-                                                in THEME_COLORS else "Default")
+                                                in THEME_COLORS else "Navy")
         st.radio("Theme color", list(THEME_COLORS), key="cfg_theme_color", horizontal=True,
                  on_change=save, args=("theme_color", "cfg_theme_color"),
                  help="Buttons, the open tab, checkboxes and other highlights in the builder. "
