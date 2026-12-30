@@ -159,7 +159,7 @@ def test_scan_finds_words_in_file_names(tmp_path):
 def test_update_check_runs_only_what_changed():
     import update_check
     app = 'ABOUT_CSS = "a"\ndef confirm_update():\n    return 1\ndef other():\n    return 1\n'
-    assert update_check.groups_for({"app/app.py"}, app, app.replace("other", "changed")) == ["real"]
+    assert update_check.groups_for({"app/app.py"}, app, app.replace("other", "changed")) == []
     assert update_check.groups_for({"app/app.py"}, app, app.replace('"a"', '"b"')) == ["real", "app"]
     assert update_check.groups_for({"build/constraints.txt"}, app, app) == ["real", "app"]
     for name in ("app/updates.py", "RFP Builder.bat"):

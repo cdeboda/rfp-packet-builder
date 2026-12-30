@@ -1,9 +1,10 @@
 """Installs updates for real, from Settings > About, on pretend installs with made-up data and a pretend GitHub.
 
-    python build/update_check.py --install DIR                    only what this commit's changes can affect
+    python build/update_check.py --install DIR                    only what this commit's changes can affect,
+                                                                  which is nothing for most versions
     python build/update_check.py --install DIR --groups python    only these: real, app, python (or all)
 
-real     the installed version updates to this commit's version. Always run.
+real     the installed version updates to this commit's version. Run with either of the others.
 app      from this commit's version: Cancel, closing Settings during the download, a normal update, a broken one that
          is undone, and one that was cut off. Run when the updater, the launcher, Python or the update's part of the
          screens changed.
@@ -71,7 +72,7 @@ def _parts(source: str) -> dict[str, str]:
 def groups_for(changed: set[str], old_app: str, new_app: str) -> list[str]:
     if changed & UPDATER:
         return list(GROUPS)
-    return ["real", "app"] if changed & PYTHON_FILES or _parts(old_app) != _parts(new_app) else ["real"]
+    return ["real", "app"] if changed & PYTHON_FILES or _parts(old_app) != _parts(new_app) else []
 
 
 # ---- the python folder, as one uncompressed zip ----
@@ -478,6 +479,9 @@ def main() -> int:
         changed = set(tool.git("diff", "--name-only", a.old, a.commit).decode().splitlines())
         if a.groups == "auto":
             groups = groups_for(changed, old["app/app.py"].decode("utf-8"), new["app/app.py"].decode("utf-8"))
+            if not groups:
+                print(f"No update tests needed: nothing that updates use changed since {a.old}")
+                return 0
         else:
             groups = list(GROUPS) if a.groups == "all" else [g.strip() for g in a.groups.split(",") if g.strip()]
         need(groups and set(groups) <= set(GROUPS), f"--groups takes {', '.join(GROUPS)}, auto or all")
