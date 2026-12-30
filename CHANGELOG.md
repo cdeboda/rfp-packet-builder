@@ -2,7 +2,7 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.4.6 (2026-12-30)
 - **Changed:** The black window again says in blue when you can view the app in your browser, with its address below.
 - **Fixed:** After the update to v2.4.5, the black window kept repeating an error. An update left empty folders of replaced libraries behind, and Streamlit took one of them for itself. Updates now remove empty folders, and the app clears any that are left when it starts.
 
