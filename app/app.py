@@ -2125,6 +2125,7 @@ def open_settings(section: str = "General") -> None:
 
 def close_settings() -> None:
     st.session_state.settings_open = False
+    st.session_state.pop("confirm_update", None)
 
 
 def _doc_text(name: str) -> str:
@@ -2166,6 +2167,12 @@ ABOUT_CSS = """<style>
 .st-key-about_result { border-top: 1px solid rgba(128, 128, 128, .25); padding-top: .75rem; }
 .st-key-about_details button { min-height: 0; padding: .1rem .6rem; }
 .st-key-about_details button p { font-size: .8rem; }
+/* The question before an update: a popup over Settings, in the dialog's own background color */
+[role="dialog"]:has(.st-key-update_ask), [role="dialog"] *:has(.st-key-update_ask) { background-color: inherit; }
+.st-key-update_ask { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1000;
+    width: min(30rem, 90%); padding: 1.25rem 1.5rem 1.5rem; background-color: inherit; border-radius: .75rem;
+    border: 1px solid rgba(128, 128, 128, .35); box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .5); }
+.st-key-update_ask::before { content: ""; position: fixed; inset: -200vmax; z-index: -1; }  /* nothing behind it can be clicked */
 </style>"""
 
 
@@ -2207,28 +2214,29 @@ def about_updates(ver: str, built: str) -> None:
             if new["notes"].strip():
                 with st.expander(f"What's new since {ver}" if new["versions"] > 1 else f"What's new in {new['newest']}"):
                     st.markdown(new["notes"])
-            if ss.get("confirm_update") == new["newest"]:
-                confirm_update(ver, new["newest"])
-                return
             with st.container(horizontal=True, vertical_alignment="center"):
-                if new["can_install"] and st.button("Install update", type="primary", key="install_update"):
-                    ss.confirm_update = new["newest"]
-                    st.rerun(scope="fragment")
+                if new["can_install"]:
+                    st.button("Install update", type="primary", key="install_update",
+                              on_click=lambda: ss.update(confirm_update=new["newest"]))
                 st.link_button("Open the download page", new["page"], type="tertiary")
+            if ss.get("confirm_update") == new["newest"]:
+                with st.container(key="update_ask"):
+                    confirm_update(ver, new["newest"])
             if not new["can_install"]:
                 st.caption("This one can't be installed from here. The steps are under Updating in the readme below.")
 
 
 def confirm_update(ver: str, newest: str) -> None:
+    """The question in a popup over Settings. Streamlit can't open a second dialog, so ABOUT_CSS lifts its box out
+    (as in Portfolio Manager)."""
     ss = st.session_state
-    st.markdown(f"**Install version {newest}?** The app downloads it from GitHub, backs up your data and starts "
+    st.markdown(f"#### Install version {newest}?")
+    st.markdown(f"The app downloads it from GitHub, backs up your data and starts "
                 f"again. Your data stays as it is. If the new version doesn't start, {ver} is put back. "
                 "Finish anything open in other windows first.")
-    with st.container(horizontal=True):
+    with st.container(horizontal=True, horizontal_alignment="right"):
+        st.button("Cancel", key="install_no", on_click=lambda: ss.pop("confirm_update", None))
         go = st.button("Install", type="primary", key="install_yes")
-        if st.button("Cancel", key="install_no"):
-            del ss["confirm_update"]
-            st.rerun(scope="fragment")
     if not go:
         return
     work = None

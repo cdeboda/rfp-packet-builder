@@ -68,6 +68,9 @@ def test_about_offers_an_update_and_hands_it_over(data_root, monkeypatch, tmp_pa
     assert not at.exception and any("99.0.0 is available" in m.value for m in at.markdown)
     at.button(key="install_update").click().run()
     assert not steps  # it asks first
+    at.button(key="install_no").click().run()
+    assert not steps and "install_yes" not in [b.key for b in at.button]
+    at.button(key="install_update").click().run()
     at.button(key="install_yes").click().run()
     assert not at.exception and steps == ["99.0.0", "backup", "work", "stop"]
     assert at.session_state["installing"] == "99.0.0"

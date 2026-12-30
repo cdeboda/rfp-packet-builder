@@ -2,6 +2,9 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
+## Unreleased
+- **Changed:** Settings > About: "Install update" asks in a popup over Settings.
+
 ## v2.4.1 (2026-12-29)
 - **Changed:** Dark mode: the theme colors are deeper, so the white text on buttons and the open tab is easy to read.
 - **Changed:** Settings > Appearance: the "Default" theme color is now called "Navy".
