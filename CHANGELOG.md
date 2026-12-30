@@ -2,7 +2,7 @@
 
 Newest first. Each line starts with **New:** (a new feature), **Changed:** or **Fixed:**, in that order. Versions: the last number goes up for fixes and tweaks, the middle number for a new feature, the first for a change to how the folder or app is used. Each update replaces the **app** folder; your **data** folder is never touched.
 
-## Unreleased
+## v2.4.4 (2026-12-29)
 - **Changed:** Installing an update shows a progress bar for the download, and the black window shows each step, with a bar for copying the files. The page shown meanwhile has a moving bar and the time so far. You see it from the next update on, as the version you have does the work.
 
 ## v2.4.3 (2026-12-29)
