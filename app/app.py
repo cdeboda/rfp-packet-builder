@@ -2080,7 +2080,16 @@ def quit_if_asked() -> None:
     st.iframe("""<script>
 const d = window.parent.document, newVersion = "NEW_VERSION";  // set while an update is installed
 const s = d.createElement("style");  // hide Streamlit's "Connection error" box once the server is gone
-s.textContent = '[data-testid="stDialog"],[role="dialog"]{display:none!important}';
+s.textContent = '[data-testid="stDialog"],[role="dialog"]{display:none!important}'
+  + '.rfp-bar{width:min(24rem,80%);height:.5rem;margin-top:.75rem;border-radius:.25rem;overflow:hidden;'
+  + 'background:rgba(128,128,128,.25)}'
+  + '.rfp-bar i{display:block;width:30%;height:100%;border-radius:.25rem;'
+  + 'background:var(--rfp-primary,#1F3864);'
+  + 'animation:rfp-move 1.6s ease-in-out infinite alternate}'
+  + '@keyframes rfp-move{from{margin-left:0}to{margin-left:70%}}'
+  + '@media (prefers-reduced-motion:reduce){.rfp-bar i{width:100%;'
+  + 'animation:rfp-fade 2s ease-in-out infinite alternate}}'
+  + '@keyframes rfp-fade{from{opacity:.35}to{opacity:.8}}';
 d.head.appendChild(s);
 const o = d.createElement("div");
 o.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;"
@@ -2092,20 +2101,30 @@ o.innerHTML = "<h2 style='margin:0'>RFP Builder has stopped</h2>"
   + "To start again, open RFP Builder.bat.</p>";
 if (newVersion) o.innerHTML = "<h2 style='margin:0'>Installing version " + newVersion + "</h2>"
   + "<p id='rfp-updating' style='margin:0;opacity:.75;max-width:34rem'>This takes a moment. Keep the black window "
-  + "open: it shows the progress. If this version has a newer Python, a new black window takes over.</p>";
+  + "open: it shows the progress. If this version has a newer Python, a new black window takes over.</p>"
+  + "<div id='rfp-bar' class='rfp-bar' aria-hidden='true'><i></i></div>"
+  + "<div id='rfp-time' aria-hidden='true' style='opacity:.75;font-variant-numeric:tabular-nums'>0:00</div>";
 d.body.appendChild(o);
 // The page has to close itself: browsers ignore a close that comes from this embedded frame. If the
 // browser still refuses (a tab that was used for something else first), the message above stays.
 const c = d.createElement("script");
 c.textContent = newVersion ? `(async () => {  // wait until the app has stopped and answers again, then load it
+  const begin = Date.now(), bar = document.getElementById("rfp-bar"), time = document.getElementById("rfp-time");
+  const tick = setInterval(() => {  // the app can't say how far it is while it's stopped, so only the time
+    const seconds = Math.floor((Date.now() - begin) / 1000);
+    time.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  }, 500);
   let stopped = false;
-  for (const end = Date.now() + 900000; Date.now() < end;) {
+  while (Date.now() - begin < 900000) {
     await new Promise(done => setTimeout(done, 700));
     let up = false;
     try { up = (await fetch("/_stcore/health", { cache: "no-store" })).ok; } catch { }
     if (!up) stopped = true;
     else if (stopped) return location.assign("/?updated=${newVersion}REOPEN");
   }
+  clearInterval(tick);
+  bar.remove();
+  time.remove();
   document.getElementById("rfp-updating").textContent =
     "The app hasn't started again. The black window says what happened.";
 })()` : "setTimeout(() => window.close(), 50)";
