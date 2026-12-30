@@ -78,8 +78,6 @@ def precompile(out: Path) -> None:
     them, so no build PC's folder names end up in the zip."""
     import compileall
     import py_compile
-    if sys.version_info[:2] != (3, 13):
-        sys.exit("Precompiling needs Python 3.13 (the bundled version): run this with Python 3.13.")
     ok = compileall.compile_dir(
         str(out / "Lib"), quiet=1, stripdir=str(out), workers=0,
         invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
@@ -93,6 +91,9 @@ def main() -> None:
     args = ap.parse_args()
     out = Path(args.out)
     version = (HERE / "python-version.txt").read_text().strip()
+    minor = version.rpartition(".")[0]
+    if "%d.%d" % sys.version_info[:2] != minor:  # .pyc files only work in the Python that made them
+        sys.exit(f"Run this with Python {minor}, the bundled version.")
     url = f"https://api.nuget.org/v3-flatcontainer/python/{version}/python.{version}.nupkg"
     print(f"Downloading Python {version} ...")
     data = urllib.request.urlopen(url, timeout=300).read()
@@ -110,7 +111,7 @@ def main() -> None:
     print("Installing Windows wheels ...")
     subprocess.check_call([
         sys.executable, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check",
-        "--target", str(site), "--platform", "win_amd64", "--python-version", "3.13",
+        "--target", str(site), "--platform", "win_amd64", "--python-version", minor,
         "--implementation", "cp", "--only-binary=:all:", "-r", str(HERE / "requirements.txt"),
         "-c", str(HERE / "constraints.txt")])
     prune(out)

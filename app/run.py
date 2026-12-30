@@ -32,6 +32,7 @@ def main() -> int:
     if "--finish-update" in sys.argv:
         return updates.finish(APP.parent)
     updates.clean()
+    print("If you close its page, open it again at http://localhost:8501", flush=True)  # Streamlit's own is off
     signal.signal(signal.SIGINT, lambda *_: None)  # Ctrl+C stops the app, and then this
     with tempfile.TemporaryDirectory(prefix="rfp-builder-run-") as folder:
         handoff = Path(folder) / "update.txt"

@@ -1,10 +1,11 @@
-"""Test, package and install a release on Windows. Standard library only; needs git, gh and Python 3.13.
+"""Test, package and install a release on Windows. Standard library only; needs git, gh and Python 3.14
+(the portable one from NuGet, like the one in python\\, is enough; it adds nothing to Windows).
 
-    py -3.13 build/install.py setup                      make the test folder (once, or when a library changes)
-    py -3.13 build/install.py test                       unit tests and ruff on this checkout
-    py -3.13 build/install.py start-check --install DIR  start this commit's app on a copy of the data
-    py -3.13 build/install.py zips        --install DIR  make and check the app-only zip
-    py -3.13 build/install.py install     --install DIR  back up the data, install, check, undo if anything fails
+    python build/install.py setup                      make the test folder (once, or when a library changes)
+    python build/install.py test                       unit tests and ruff on this checkout
+    python build/install.py start-check --install DIR  start this commit's app on a copy of the data
+    python build/install.py zips        --install DIR  make and check the app-only zip
+    python build/install.py install     --install DIR  back up the data, install, check, undo if anything fails
 
 DIR is the installed "RFP Builder" folder. Files always come from a commit (--commit, default HEAD), never from the
 working folder. Merging, tagging and publishing are done by hand:

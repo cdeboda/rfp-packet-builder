@@ -9,6 +9,10 @@ address = "localhost"
 fileWatcherType = "none"
 runOnSave = false
 
+[logger]
+# No tips for programmers in the black window. run.py shows the address instead.
+hideWelcomeMessage = true
+
 [browser]
 gatherUsageStats = false
 

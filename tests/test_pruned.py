@@ -15,14 +15,14 @@ def test_prune_takes_only_what_is_listed(tmp_path):
     spec.loader.exec_module(tool)
     site = tmp_path / "Lib" / "site-packages"
     js = "streamlit/static/static/js/"
-    keep = ["pyarrow/arrow.dll", "pyarrow/arrow_compute.dll", "pyarrow/lib.cp313-win_amd64.pyd", "PIL/_webp.pyd",
-            "PIL/_imaging.cp313-win_amd64.pyd", js + "index.abc.js", "numpy/__init__.py",
-            "pyarrow/arrow_python.dll", "pyarrow/_compute.cp313-win_amd64.pyd", "lxml/etree.cp313-win_amd64.pyd"]
-    drop = ["pyarrow/arrow_flight.dll", "pyarrow/arrow_s3.dll", "pyarrow/_flight.cp313-win_amd64.pyd",
-            "pyarrow/arrow.lib", "pyarrow/include/arrow/api.h", "PIL/_avif.cp313-win_amd64.pyd",
+    keep = ["pyarrow/arrow.dll", "pyarrow/arrow_compute.dll", "pyarrow/lib.cp314-win_amd64.pyd", "PIL/_webp.pyd",
+            "PIL/_imaging.cp314-win_amd64.pyd", js + "index.abc.js", "numpy/__init__.py",
+            "pyarrow/arrow_python.dll", "pyarrow/_compute.cp314-win_amd64.pyd", "lxml/etree.cp314-win_amd64.pyd"]
+    drop = ["pyarrow/arrow_flight.dll", "pyarrow/arrow_s3.dll", "pyarrow/_flight.cp314-win_amd64.pyd",
+            "pyarrow/arrow.lib", "pyarrow/include/arrow/api.h", "PIL/_avif.cp314-win_amd64.pyd",
             js + "PlotlyChart.abc.js", js + "elk-X.abc.js", "altair/__init__.py",
-            "pyarrow/parquet.dll", "pyarrow/_dataset_parquet.cp313-win_amd64.pyd", "pyarrow/arrow_acero.dll",
-            "lxml/objectify.cp313-win_amd64.pyd", "lxml/etree.pyx", "lxml/isoschematron/__init__.py",
+            "pyarrow/parquet.dll", "pyarrow/_dataset_parquet.cp314-win_amd64.pyd", "pyarrow/arrow_acero.dll",
+            "lxml/objectify.cp314-win_amd64.pyd", "lxml/etree.pyx", "lxml/isoschematron/__init__.py",
             "numpy/__init__.pyi"]
     for name in keep + drop:
         (site / name).parent.mkdir(parents=True, exist_ok=True)
